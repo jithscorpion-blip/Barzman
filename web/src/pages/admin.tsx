@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { api, ApiErr } from '../api';
 import { useApp } from '../state';
 import { StatusBadge, Timeline } from '../components';
-import { CANCEL_REASONS, FAIL_REASONS, fmtDate, omr, slotLabel, vatOf } from '../../../shared/i18n';
+import { CANCEL_REASONS, FAIL_REASONS, fmtDate, hhmm, omr, slotLabel, vatOf } from '../../../shared/i18n';
+import { Customers, Planning, Roster, Settings, Stock } from './ops';
 
 const NEXT: Record<string, string> = { placed: 'confirmed', confirmed: 'loaded', loaded: 'out_for_delivery' };
 
@@ -12,10 +13,9 @@ export function Admin() {
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('bz.admin'));
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<'orders' | 'customers'>('orders');
+  const [tab, setTab] = useState<'orders' | 'planning' | 'stock' | 'roster' | 'customers' | 'settings'>('orders');
   const [summary, setSummary] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
-  const [customers, setCustomers] = useState<any[]>([]);
   const [status, setStatus] = useState('open');
   const [date, setDate] = useState('');
   const [sel, setSel] = useState<any>(null);
@@ -27,10 +27,8 @@ export function Admin() {
     if (!token) return;
     try {
       const qs = new URLSearchParams({ ...(status ? { status } : {}), ...(date ? { date } : {}) });
-      const [s, o, c] = await Promise.all([
-        api('/api/admin/summary', { token }), api(`/api/admin/orders?${qs}`, { token }), api('/api/admin/customers', { token }),
-      ]);
-      setSummary(s); setOrders(o); setCustomers(c);
+      const [s, o] = await Promise.all([api('/api/admin/summary', { token }), api(`/api/admin/orders?${qs}`, { token })]);
+      setSummary(s); setOrders(o);
     } catch (e) { if ((e as ApiErr).status === 401) { setToken(null); sessionStorage.removeItem('bz.admin'); } }
   };
   useEffect(() => { load(); const h = setInterval(load, 15000); return () => clearInterval(h); }, [token, status, date]);
@@ -41,7 +39,7 @@ export function Admin() {
     try { const o = await api(`/api/admin/orders/${sel.id}/status`, { token, body: { status: s, ...extra } }); setSel(o); load(); }
     catch (e) { setErr((e as ApiErr).code); }
   };
-  const runSubs = async () => { const r = await api('/api/admin/subscriptions/run', { token, body: {} }); setFlash(r.created.length ? r.created.join(', ') : '0'); load(); };
+  const runSubs = async () => { const r = await api('/api/admin/subscriptions/run', { token, body: {} }); setFlash([r.created.length ? r.created.join(', ') : '0', ...r.skipped].join(' · ')); load(); };
 
   if (!token) {
     return (
@@ -66,22 +64,23 @@ export function Admin() {
     <div className="bo">
       <aside className="bo-side">
         <img src="/img/logo-white.png" alt="Barzman" />
-        <button className={tab === 'orders' ? 'on' : ''} onClick={() => setTab('orders')}>{t('bo_orders')}</button>
-        <button className={tab === 'customers' ? 'on' : ''} onClick={() => setTab('customers')}>{t('bo_customers')}</button>
+        {(['orders', 'planning', 'stock', 'roster', 'customers', 'settings'] as const).map((k) => (
+          <button key={k} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{t(`bo_${k}` as any)}</button>
+        ))}
         <div className="grow" />
         <button onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>{lang === 'en' ? 'العربية' : 'English'}</button>
         <Link to="/">← Website</Link>
         <button onClick={() => { sessionStorage.removeItem('bz.admin'); setToken(null); }}>{t('signOut')}</button>
       </aside>
       <main className="bo-main">
-        <div className="bo-kpis">
+        {tab === 'orders' && <div className="bo-kpis">
           <div className="kpi"><small>{t('bo_dueToday')}</small><b>{summary?.due.orders ?? 0}</b><small>{omr(summary?.due.value ?? 0, lang)}</small></div>
           <div className="kpi"><small>{t('status_placed')}</small><b>{count('placed')}</b></div>
           <div className="kpi"><small>{t('status_out_for_delivery')}</small><b>{count('out_for_delivery')}</b></div>
           <div className="kpi"><small>{t('bo_emptiesToCollect')}</small><b>{summary?.due.empties ?? 0}</b></div>
           <div className="kpi"><small>{t('bo_activeSubs')}</small><b>{summary?.activeSubscriptions ?? 0}</b></div>
           <div className="kpi"><small>{t('bo_bottlesOut')}</small><b>{summary?.customers.bottles ?? 0}</b><small>{omr(summary?.customers.deposit ?? 0, lang)}</small></div>
-        </div>
+        </div>}
 
         {tab === 'orders' && (
           <div className="bo-split">
@@ -98,13 +97,13 @@ export function Admin() {
               </div>
               <div className="tscroll">
                 <table>
-                  <thead><tr><th>{t('order')}</th><th>{t('deliveryDay')}</th><th>{t('bo_route')}</th><th>{t('bo_customer')}</th><th>{t('bo_items')}</th><th>{t('total')}</th><th>{t('bo_payment')}</th><th>{t('bo_status')}</th></tr></thead>
+                  <thead><tr><th>{t('order')}</th><th>{t('deliveryDay')}</th><th>{t('van')}</th><th>{t('bo_customer')}</th><th>{t('bo_items')}</th><th>{t('total')}</th><th>{t('bo_payment')}</th><th>{t('bo_status')}</th></tr></thead>
                   <tbody>
                     {orders.map((o) => (
                       <tr key={o.id} className={sel?.id === o.id ? 'on' : ''} onClick={() => open(o.id)}>
                         <td><button className="link" onClick={() => open(o.id)}>{o.number}</button><br /><small className="muted">{o.channel}</small></td>
                         <td>{fmtDate(lang, o.delivery_date)}<br /><small className="muted">{slotLabel(o.slot)}</small></td>
-                        <td>{o.route_code}<br /><small className="muted">{o.area_en}</small></td>
+                        <td>{o.van_no ?? '–'}{o.stop_seq ? ` · #${o.stop_seq}` : ''}<br /><small className="muted">{o.area_en}{o.eta_min != null ? ` · ${hhmm(o.eta_min)}` : ''}</small></td>
                         <td>{o.customer_name || '–'}<br /><small className="muted" dir="ltr">{o.customer_phone}</small></td>
                         <td>{o.summary}{o.empties_expected > 0 && <><br /><small className="muted">♻ {o.empties_expected}</small></>}</td>
                         <td>{omr(o.total_baisa, lang)}</td>
@@ -124,7 +123,7 @@ export function Admin() {
                 <p><b>{sel.customer_name}</b> · <span dir="ltr">{sel.customer_phone}</span><br />
                   <small className="muted">{sel.address_label} · {sel.area_en} · {sel.building} {sel.address_notes && `· ${sel.address_notes}`}</small>
                   {sel.lat != null && <><br /><a className="link" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${sel.lat},${sel.lng}`}>📍 {t('openInMaps')}</a> <small className="muted">{sel.geo_text}</small></>}</p>
-                <p className="muted">{sel.driver_name} · {sel.van_no}</p>
+                <p className="muted">{fmtDate(lang, sel.delivery_date)} · {slotLabel(sel.slot)} · {sel.van_no ?? '–'} {sel.driver_name ?? ''}{sel.stop_seq ? ` · #${sel.stop_seq}` : ''}{sel.eta_min != null ? ` · ${t('bo_eta')} ${hhmm(sel.eta_min)}` : ''} · EF {sel.ef}</p>
                 {sel.items.map((i: any) => <div key={i.id} className="sumrow"><span>{i.name_en} × {i.qty}</span><span>{omr(i.line_baisa, lang)}</span></div>)}
                 {sel.deposit_baisa > 0 && <div className="sumrow"><span>{t('deposit')}</span><span>{omr(sel.deposit_baisa, lang)}</span></div>}
                 <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(sel.goods_baisa), lang)}</span></div>
@@ -151,14 +150,11 @@ export function Admin() {
           </div>
         )}
 
-        {tab === 'customers' && (
-          <section className="card bo-table"><div className="tscroll">
-            <table>
-              <thead><tr><th>{t('bo_customer')}</th><th>{t('phone')}</th><th>{t('emptiesWithYou')}</th><th>{t('depositHeld')}</th><th>{t('walletBalance')}</th><th>{t('nav_orders')}</th><th>{t('nav_subscribe')}</th></tr></thead>
-              <tbody>{customers.map((c) => <tr key={c.id}><td>{c.name || '–'}</td><td dir="ltr">{c.phone}</td><td>{c.bottles_held}</td><td>{omr(c.deposit_baisa, lang)}</td><td>{omr(c.wallet_baisa, lang)}</td><td>{c.orders}</td><td>{c.subscriptions}</td></tr>)}</tbody>
-            </table>
-          </div></section>
-        )}
+        {tab === 'planning' && <Planning token={token} />}
+        {tab === 'stock' && <Stock token={token} />}
+        {tab === 'roster' && <Roster token={token} />}
+        {tab === 'customers' && <Customers token={token} />}
+        {tab === 'settings' && <Settings token={token} />}
       </main>
     </div>
   );

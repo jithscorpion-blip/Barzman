@@ -132,7 +132,12 @@ export function ShopScreen() {
                 <T head w="bold" style={{ marginTop: 4 }}>{omr(p.price_baisa, lang)}</T>
               </View>
             </Row>
-            <Row style={{ justifyContent: 'flex-end', marginTop: 8 }}><Stepper qty={cart[p.id] ?? 0} onChange={(q) => setQty(p.id, q)} /></Row>
+            <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
+              <T size={12} w="semibold" color={colors.warn}>{p.available > 0 && p.available <= 10 ? t('onlyLeft', { n: p.available }) : ''}</T>
+              {p.available <= 0
+                ? <T size={13} w="semibold" color={colors.err} style={{ backgroundColor: colors.errTint, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, overflow: 'hidden' }}>{t('outOfStock')}</T>
+                : <Stepper qty={cart[p.id] ?? 0} onChange={(q) => setQty(p.id, q)} />}
+            </Row>
           </Card>
         ))}
         {cat === 'gallon' && (
@@ -174,10 +179,10 @@ function PaymentPicker({ method, setMethod, card, setCard }: { method: string; s
 }
 
 export function CheckoutScreen() {
-  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe, go } = useApp();
+  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe, reloadCatalog, go } = useApp();
   const [addrId, setAddrId] = useState<number | null>(null);
   const addr = me?.addresses?.find((a: any) => a.id === addrId) ?? me?.addresses?.[0];
-  const [slots, setSlots] = useState<{ dates: string[]; slots: string[] } | null>(null);
+  const [nonce, setNonce] = useState(0);
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
   const [method, setMethod] = useState<'wallet' | 'card' | 'cod'>('cod');
@@ -186,7 +191,6 @@ export function CheckoutScreen() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const items = useMemo(() => Object.entries(cart).map(([productId, qty]) => ({ productId, qty })), [cart]);
-  useEffect(() => { if (addr) api(`/api/areas/${addr.area_id}/slots`).then((r) => { setSlots(r); setDate(r.dates[0]); setSlot(r.slots[0]); }); }, [addr?.area_id]);
   useEffect(() => { if (token && items.length) api('/api/quote', { token, body: { items } }).then(setQuote).catch(() => setQuote(null)); }, [token, items]);
 
   if (!token) return <Screen title={t('checkout')}><Card><T w="bold">{t('signInToContinue')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} style={{ marginTop: 10 }} /></Card></Screen>;
@@ -196,12 +200,17 @@ export function CheckoutScreen() {
     setBusy(true); setErr('');
     try {
       const o = await api('/api/orders', { token, body: { items, addressId: addr.id, deliveryDate: date, slot, paymentMethod: method, card: method === 'card' ? { number: card } : undefined, channel: 'app' } });
-      clearCart(); refreshMe(); go({ name: 'order', id: o.id, fresh: true });
-    } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } finally { setBusy(false); }
+      clearCart(); refreshMe(); reloadCatalog(); go({ name: 'order', id: o.id, fresh: true });
+    } catch (e) {
+      const code = (e as ApiErr).code;
+      setErr(errorText(lang, code));
+      if (code === 'out_of_stock') reloadCatalog();
+      if (code === 'out_of_stock' || code === 'slot_full' || code === 'slot_closed') setNonce((n) => n + 1);
+    } finally { setBusy(false); }
   };
 
   return (
-    <Screen title={t('checkout')} footer={quote && <BottomBar label={t('total')} value={omr(quote.total_baisa, lang)} cta={busy ? t('placing') : t('placeOrder')} onPress={place} disabled={busy || !addr} />}>
+    <Screen title={t('checkout')} footer={quote && <BottomBar label={t('total')} value={omr(quote.total_baisa, lang)} cta={busy ? t('placing') : t('placeOrder')} onPress={place} disabled={busy || !addr || !slot} />}>
       <Card>
         {items.map(({ productId, qty }) => {
           const p = products.find((x) => x.id === productId);
@@ -211,13 +220,8 @@ export function CheckoutScreen() {
       <Card>
         <T w="bold" style={{ marginBottom: 8 }}>{t('deliveryAddress')}</T>
         <AddressList selectedId={addr?.id} onSelect={setAddrId} />
-        {addr && slots && <>
-          <T w="bold" style={{ marginTop: 12, marginBottom: 6 }}>{t('deliveryDay')} · {addr.route_code}</T>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}><Row>{slots.dates.map((d) => <Chip key={d} label={fmtDate(lang, d)} on={date === d} onPress={() => setDate(d)} />)}</Row></ScrollView>
-          <T w="bold" style={{ marginTop: 12, marginBottom: 6 }}>{t('timeSlot')}</T>
-          <Row>{slots.slots.map((x) => <Chip key={x} label={slotLabel(x)} on={slot === x} onPress={() => setSlot(x)} />)}</Row>
-        </>}
       </Card>
+      {addr && <SlotPicker addressId={addr.id} items={items} date={date} slot={slot} nonce={nonce} onPick={(d, x) => { setDate(d); setSlot(x); }} />}
       <PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} />
       {quote && (
         <Card>
@@ -233,20 +237,79 @@ export function CheckoutScreen() {
   );
 }
 
+// Date and slot picker. Statuses come from live van capacity, so full slots close by themselves.
+const SLOT_TONE: Record<string, { bg: string; fg: string }> = {
+  open: { bg: colors.okTint, fg: colors.ok }, few: { bg: colors.warnTint, fg: colors.warn },
+  full: { bg: colors.errTint, fg: colors.err }, closed: { bg: colors.line, fg: colors.muted },
+};
+function SlotPicker({ addressId, items, date, slot, onPick, nonce }: {
+  addressId: number; items: { productId: string; qty: number }[]; date: string; slot: string; onPick: (d: string, s: string) => void; nonce: number;
+}) {
+  const { t, lang, token } = useApp();
+  const [data, setData] = useState<any>(null);
+  const key = JSON.stringify(items);
+  useEffect(() => {
+    let live = true;
+    const h = setTimeout(() => {
+      api('/api/slots', { token, body: { addressId, items } }).then((d) => {
+        if (!live) return;
+        setData(d);
+        const cur = d.days.find((x: any) => x.date === date)?.slots.find((s: any) => s.id === slot);
+        if (!cur || cur.status === 'full' || cur.status === 'closed') {
+          for (const x of d.days) {
+            const f = x.slots.find((s: any) => s.status === 'open' || s.status === 'few');
+            if (f) { onPick(x.date, f.id); return; }
+          }
+          onPick('', '');
+        }
+      }).catch(() => {});
+    }, 250);
+    return () => { live = false; clearTimeout(h); };
+  }, [addressId, key, nonce]);
+  if (!data) return <Card><ActivityIndicator color={colors.azure} /></Card>;
+  const open = (s: any) => s.status === 'open' || s.status === 'few';
+  const day = data.days.find((d: any) => d.date === date);
+  return (
+    <Card>
+      <T w="bold" style={{ marginBottom: 6 }}>{t('deliveryDay')}</T>
+      {!data.days.some((d: any) => d.slots.some(open)) && <T color={colors.err} w="semibold">{t('noSlots')}</T>}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}><Row>{data.days.map((d: any) => (
+        <Chip key={d.date} label={fmtDate(lang, d.date)} on={date === d.date} disabled={!d.slots.some(open)} onPress={() => onPick(d.date, d.slots.find(open)?.id ?? '')} />
+      ))}</Row></ScrollView>
+      <T w="bold" style={{ marginTop: 12, marginBottom: 6 }}>{t('timeSlot')}</T>
+      {(day?.slots ?? data.days[0].slots).map((x: any) => {
+        const can = !!day && open(x);
+        const on = can && slot === x.id;
+        const tone = SLOT_TONE[x.status];
+        return (
+          <Pressable key={x.id} accessibilityRole="button" accessibilityState={{ selected: on, disabled: !can }} disabled={!can} onPress={() => onPick(date, x.id)}
+            style={{ minHeight: 56, borderRadius: 14, borderWidth: 1.5, borderColor: on ? colors.azure : colors.lineStrong, backgroundColor: on ? colors.tint : can ? colors.white : colors.ice, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 8, justifyContent: 'center' }}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <T head w="bold" size={16} color={can ? colors.navy : colors.muted}>{slotLabel(x.label)}</T>
+              <T size={12} w="semibold" color={tone.fg} style={{ backgroundColor: tone.bg, paddingHorizontal: 10, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' }}>{t(`slot_${x.status}` as any)}</T>
+            </Row>
+          </Pressable>
+        );
+      })}
+      <T size={12} color={colors.muted}>{t('slotHint', { h: 2 })}</T>
+    </Card>
+  );
+}
+
 // ---------------- Subscription ----------------
 export function SubscribeScreen() {
-  const { t, lang, token, me, products, name, refreshMe, go } = useApp();
+  const { t, lang, token, me, products, slots, name, refreshMe, go } = useApp();
   const [addrId, setAddrId] = useState<number | null>(null);
   const addr = me?.addresses?.find((a: any) => a.id === addrId) ?? me?.addresses?.[0];
   const [productId, setProductId] = useState('r189');
   const [qty, setQty] = useState(4);
   const [freq, setFreq] = useState<'weekly' | 'biweekly' | 'monthly'>('weekly');
-  const [day, setDay] = useState<number>(addr?.delivery_days?.[0] ?? 0);
-  const [slot, setSlot] = useState<string>(addr?.slots?.[0] ?? '');
+  const [day, setDay] = useState<number>(() => (new Date().getUTCDay() + 1) % 7);
+  const [slot, setSlot] = useState<string>('');
   const [method, setMethod] = useState<'wallet' | 'card' | 'cod'>('cod');
   const [card, setCard] = useState('4242 4242 4242 4242');
   const [err, setErr] = useState('');
-  useEffect(() => { if (addr) { setDay(addr.delivery_days[0]); setSlot(addr.slots[0]); } }, [addr?.id]);
+  useEffect(() => { if (!slot && slots.length) setSlot(slots[0].id); }, [slots]);
   const p = products.find((x) => x.id === productId);
   if (!token) return <Screen title={t('subTitle')}><Card><T w="bold">{t('signInToContinue')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} style={{ marginTop: 10 }} /></Card></Screen>;
   const start = async () => {
@@ -272,9 +335,10 @@ export function SubscribeScreen() {
       <Card><T w="bold" style={{ marginBottom: 8 }}>{t('deliveryAddress')}</T><AddressList selectedId={addr?.id} onSelect={setAddrId} /></Card>
       {addr && (
         <Card>
-          <Row style={{ justifyContent: 'space-between', marginBottom: 8 }}><T color={colors.muted}>{t('deliveryDayArea')}</T><T w="semibold" color={colors.azure} size={13}>{addr.route_code}</T></Row>
-          <Row style={{ flexWrap: 'wrap' }}>{addr.delivery_days.map((d: number) => <Chip key={d} label={dayName(lang, d)} on={day === d} onPress={() => setDay(d)} />)}</Row>
-          <Row style={{ flexWrap: 'wrap', marginTop: 8 }}>{addr.slots.map((x: string) => <Chip key={x} label={slotLabel(x)} on={slot === x} onPress={() => setSlot(x)} />)}</Row>
+          <T color={colors.muted} style={{ marginBottom: 8 }}>{t('deliveryDayArea')}</T>
+          <Row style={{ flexWrap: 'wrap' }}>{[0, 1, 2, 3, 4, 5, 6].map((d) => <Chip key={d} label={dayName(lang, d)} on={day === d} onPress={() => setDay(d)} />)}</Row>
+          <T color={colors.muted} style={{ marginVertical: 8 }}>{t('timeSlot')}</T>
+          <Row style={{ flexWrap: 'wrap' }}>{slots.map((x) => <Chip key={x.id} label={slotLabel(x.label)} on={slot === x.id} onPress={() => setSlot(x.id)} />)}</Row>
         </Card>
       )}
       <PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} />

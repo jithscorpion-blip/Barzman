@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
 import { api, ApiErr, Btn, Card, Chip, colors, Row, T, useApp } from './core';
 import { MapPicker, type Pin } from './MapPicker';
-import { dayName, errorText } from '../../shared/i18n';
+import { errorText } from '../../shared/i18n';
 
 const MUSCAT: Pin = { lat: 23.588, lng: 58.428 };
 const input = { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 12, fontSize: 16, backgroundColor: '#fff', color: colors.navy } as const;
@@ -117,7 +117,7 @@ export function AddressScreen({ id }: { id?: number }) {
         <T size={12} color={colors.muted} style={{ marginTop: 6 }}>{t('pinHint')}</T>
         {!!msg && <T size={13} color={colors.err} style={{ marginTop: 6 }}>{msg}</T>}
         {area && (area.covered
-          ? <T size={13} w="semibold" color={colors.ok} style={{ marginTop: 8, backgroundColor: colors.okTint, padding: 10, borderRadius: 10, overflow: 'hidden' }}>✓ {t('areaMatched', { a: name(area.area), r: area.area.route_code, d: area.area.delivery_days.map((d: number) => dayName(lang, d)).join(' · ') })}</T>
+          ? <T size={13} w="semibold" color={colors.ok} style={{ marginTop: 8, backgroundColor: colors.okTint, padding: 10, borderRadius: 10, overflow: 'hidden' }}>✓ {t('areaMatched', { a: name(area.area) })}</T>
           : <T size={13} w="semibold" color={colors.err} style={{ marginTop: 8 }}>{t('outsideArea')}</T>)}
         {!!geoText && <T size={13} color={colors.muted} style={{ marginTop: 6 }}>📍 {geoText}</T>}
 

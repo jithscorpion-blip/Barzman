@@ -59,16 +59,19 @@ export function Stepper({ qty, onChange, label }: { qty: number; onChange: (n: n
 export function ProductCard({ p, compact }: { p: Product; compact?: boolean }) {
   const { t, lang, name, cart, setQty } = useApp();
   const qty = cart[p.id] ?? 0;
+  const out = p.available <= 0;
   return (
-    <div className={compact ? 'pcard compact' : 'pcard'}>
+    <div className={`pcard${compact ? ' compact' : ''}${out ? ' is-out' : ''}`}>
       <div className="pimg"><img src={`/img/${p.id}.jpg`} alt={name(p)} loading="lazy" /></div>
       <div className="pbody">
         <div className="pname">{name(p)}</div>
         <div className="pdesc">{lang === 'ar' ? p.desc_ar : p.desc_en}</div>
+        {!out && p.available <= 10 && <div className="stock-low">{t('onlyLeft', { n: p.available })}</div>}
         <div className="prow">
           <span className="price">{omr(p.price_baisa, lang)}</span>
-          {qty === 0 ? <button className="btn btn-sm" onClick={() => setQty(p.id, 1)}>{t('add')}</button>
-            : <Stepper qty={qty} onChange={(n) => setQty(p.id, n)} label={name(p)} />}
+          {out ? <span className="stock-out" role="status">{t('outOfStock')}</span>
+            : qty === 0 ? <button className="btn btn-sm" onClick={() => setQty(p.id, 1)}>{t('add')}</button>
+              : <Stepper qty={qty} onChange={(n) => setQty(p.id, n)} label={name(p)} />}
         </div>
       </div>
     </div>

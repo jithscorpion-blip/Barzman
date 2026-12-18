@@ -14,6 +14,14 @@ const call = async (method: string, url: string, body?: unknown, token?: string)
   return { status: r.statusCode, body: r.json() };
 };
 
+/** First open slot from tomorrow on, so the test never depends on today's cut-off. */
+async function openSlot(token: string, addressId: number, items: { productId: string; qty: number }[] = []) {
+  const r = await call('POST', '/api/slots', { addressId, items }, token);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  for (const d of r.body.days.slice(1)) for (const s of d.slots) if (s.status === 'open' || s.status === 'few') return { date: d.date as string, slot: s.id as string };
+  throw new Error('no open slot');
+}
+
 test('customer journey: login, order with swap, admin delivers, balances update', async () => {
   const otp = await call('POST', '/api/auth/otp', { phone: '9000 0001' });
   assert.equal(otp.body.phone, DEMO_PHONE);
@@ -24,13 +32,12 @@ test('customer journey: login, order with swap, admin delivers, balances update'
   assert.equal(me.bottlesHeld, 6);
   assert.equal(me.walletBaisa, 5000);
 
-  const slots = await call('GET', '/api/areas/khuwair/slots');
-  const date = slots.body.dates[0];
+  const { date, slot } = await openSlot(token, me.addresses[0].id);
 
   // 8 returnable with 6 empties held -> 2 new bottles with deposit. Pay by test card.
   const ord = await call('POST', '/api/orders', {
     items: [{ productId: 'r189', qty: 8 }, { productId: 'p05', qty: 1 }], addressId: me.addresses[0].id,
-    deliveryDate: date, slot: '09:00-12:00', paymentMethod: 'card', card: { number: '4242 4242 4242 4242' },
+    deliveryDate: date, slot, paymentMethod: 'card', card: { number: '4242 4242 4242 4242' },
   }, token);
   assert.equal(ord.status, 200, JSON.stringify(ord.body));
   assert.equal(ord.body.empties_expected, 6);
@@ -39,13 +46,13 @@ test('customer journey: login, order with swap, admin delivers, balances update'
   assert.equal(ord.body.payment_status, 'paid');
 
   const declined = await call('POST', '/api/orders', {
-    items: [{ productId: 'p05', qty: 1 }], addressId: me.addresses[0].id, deliveryDate: date, slot: '09:00-12:00',
+    items: [{ productId: 'p05', qty: 1 }], addressId: me.addresses[0].id, deliveryDate: date, slot,
     paymentMethod: 'card', card: { number: '4000 0000 0000 0002' },
   }, token);
   assert.equal(declined.status, 402);
 
   const tooMuch = await call('POST', '/api/orders', {
-    items: [{ productId: 'p05', qty: 9 }], addressId: me.addresses[0].id, deliveryDate: date, slot: '09:00-12:00', paymentMethod: 'wallet',
+    items: [{ productId: 'p05', qty: 9 }], addressId: me.addresses[0].id, deliveryDate: date, slot, paymentMethod: 'wallet',
   }, token);
   assert.equal(tooMuch.body.error, 'insufficient_wallet');
 
@@ -71,9 +78,9 @@ test('customer journey: login, order with swap, admin delivers, balances update'
 
 test('subscription books first delivery; wallet order cancel refunds', async () => {
   const token = (await call('POST', '/api/auth/verify', { phone: '+968 9123 4567', code: '1234', name: 'Test' })).body.token;
-  let me = (await call('POST', '/api/me/addresses', { label: 'Home', areaId: 'sohar', building: 'Villa 1' }, token)).body.me;
+  let me = (await call('POST', '/api/me/addresses', { label: 'Home', areaId: 'barka', building: 'Villa 1' }, token)).body.me;
   const sub = await call('POST', '/api/subscriptions', {
-    productId: 'r189', qty: 2, frequency: 'weekly', addressId: me.addresses[0].id, deliveryDay: 0, slot: '09:00-13:00', paymentMethod: 'cod',
+    productId: 'r189', qty: 2, frequency: 'weekly', addressId: me.addresses[0].id, deliveryDay: 0, slot: 's1', paymentMethod: 'cod',
   }, token);
   assert.equal(sub.status, 200, JSON.stringify(sub.body));
   assert.ok(sub.body.firstOrder.number.startsWith('BZ-'));
@@ -82,9 +89,9 @@ test('subscription books first delivery; wallet order cancel refunds', async () 
   await call('POST', '/api/wallet/topup', { amountBaisa: 3000, card: { number: '4242424242424242' } }, token);
   me = (await call('GET', '/api/me', undefined, token)).body;
   assert.equal(me.walletBaisa, 3000);
-  const slots = (await call('GET', '/api/areas/sohar/slots')).body;
+  const pick = await openSlot(token, me.addresses[0].id);
   const o = await call('POST', '/api/orders', {
-    items: [{ productId: 'd189', qty: 2 }], addressId: me.addresses[0].id, deliveryDate: slots.dates[1], slot: '16:00-19:00', paymentMethod: 'wallet',
+    items: [{ productId: 'd189', qty: 2 }], addressId: me.addresses[0].id, deliveryDate: pick.date, slot: pick.slot, paymentMethod: 'wallet',
   }, token);
   assert.equal(o.status, 200, JSON.stringify(o.body));
   assert.equal((await call('GET', '/api/me', undefined, token)).body.walletBaisa, 1000);
@@ -106,12 +113,14 @@ test('map addresses: pin picks the area, outside pins are refused, in-use addres
 
   const office = await call('POST', '/api/me/addresses', { label: 'Office', lat: 23.6135, lng: 58.4790, building: 'Tower 2', geoText: 'Qurum' }, token);
   assert.equal(office.status, 200, JSON.stringify(office.body));
-  const home = await call('POST', '/api/me/addresses', { label: 'Home', lat: 24.3500, lng: 56.7100, makeDefault: false }, token);
+  const sohar = await call('POST', '/api/me/addresses', { label: 'Sohar', lat: 24.3500, lng: 56.7100 }, token);
+  assert.equal(sohar.body.error, 'outside_area'); // Sohar is not served
+  const home = await call('POST', '/api/me/addresses', { label: 'Home', lat: 23.6800, lng: 57.8810, makeDefault: false }, token);
   assert.equal(home.status, 200, JSON.stringify(home.body));
   let me = home.body.me;
   assert.equal(me.addresses.length, 2);
   assert.equal(me.addresses[0].label, 'Office'); // still the default
-  assert.equal(me.addresses.find((a: any) => a.label === 'Home').area_id, 'sohar');
+  assert.equal(me.addresses.find((a: any) => a.label === 'Home').area_id, 'barka');
 
   const far = await call('POST', '/api/me/addresses', { label: 'Desert', lat: 19.5, lng: 55.0 }, token);
   assert.equal(far.body.error, 'outside_area');
@@ -120,9 +129,78 @@ test('map addresses: pin picks the area, outside pins are refused, in-use addres
   me = (await call('PATCH', `/api/me/addresses/${office.body.addressId}`, { lat: 23.5990, lng: 58.5440 }, token)).body;
   assert.equal(me.addresses.find((a: any) => a.id === office.body.addressId).area_id, 'ruwi');
 
-  const slots = (await call('GET', '/api/areas/ruwi/slots')).body;
-  await call('POST', '/api/orders', { items: [{ productId: 'p05', qty: 1 }], addressId: office.body.addressId, deliveryDate: slots.dates[0], slot: slots.slots[0], paymentMethod: 'cod' }, token);
+  const pick = await openSlot(token, office.body.addressId);
+  await call('POST', '/api/orders', { items: [{ productId: 'p05', qty: 1 }], addressId: office.body.addressId, deliveryDate: pick.date, slot: pick.slot, paymentMethod: 'cod' }, token);
   assert.equal((await call('DELETE', `/api/me/addresses/${office.body.addressId}`, undefined, token)).body.error, 'address_in_use');
   me = (await call('DELETE', `/api/me/addresses/${home.body.addressId}`, undefined, token)).body;
   assert.equal(me.addresses.length, 1);
+});
+
+test('stock: out-of-stock items cannot be booked; loading takes stock out, failure brings it back', async () => {
+  const token = (await call('POST', '/api/auth/verify', { phone: DEMO_PHONE, code: '1234' })).body.token;
+  const me = (await call('GET', '/api/me', undefined, token)).body;
+  const cat = (await call('GET', '/api/catalog')).body;
+  assert.equal(cat.products.find((p: any) => p.id === 'p025').available, 0);
+  assert.equal(cat.slots.length, 3);
+  const pick = await openSlot(token, me.addresses[0].id);
+  const out = await call('POST', '/api/orders', { items: [{ productId: 'p025', qty: 1 }], addressId: me.addresses[0].id, deliveryDate: pick.date, slot: pick.slot, paymentMethod: 'cod' }, token);
+  assert.equal(out.status, 409);
+  assert.equal(out.body.error, 'out_of_stock');
+
+  // 12L opens with 6 on hand: 5 reserve fine, the next 2 do not fit.
+  const a = await call('POST', '/api/orders', { items: [{ productId: 'b12', qty: 5 }], addressId: me.addresses[0].id, deliveryDate: pick.date, slot: pick.slot, paymentMethod: 'cod' }, token);
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  const b = await call('POST', '/api/orders', { items: [{ productId: 'b12', qty: 2 }], addressId: me.addresses[0].id, deliveryDate: pick.date, slot: pick.slot, paymentMethod: 'cod' }, token);
+  assert.equal(b.body.error, 'out_of_stock');
+
+  const admin = (await call('POST', '/api/admin/login', { password: 'barzman-demo' })).body.token;
+  const row = async () => (await call('GET', '/api/admin/stock', undefined, admin)).body.rows.find((r: any) => r.product_id === 'b12');
+  assert.deepEqual([(await row()).on_hand, (await row()).reserved, (await row()).available], [6, 5, 1]);
+  for (const st of ['confirmed', 'loaded']) await call('POST', `/api/admin/orders/${a.body.id}/status`, { status: st }, admin);
+  assert.deepEqual([(await row()).on_hand, (await row()).reserved], [1, 0]);
+  await call('POST', `/api/admin/orders/${a.body.id}/status`, { status: 'out_for_delivery' }, admin);
+  await call('POST', `/api/admin/orders/${a.body.id}/status`, { status: 'failed', reason: 'not_home' }, admin);
+  assert.equal((await row()).on_hand, 6);
+
+  const adj = await call('POST', '/api/admin/stock/adjust', { warehouseId: 'rumais', productId: 'p025', qty: 50, reason: 'production_receipt' }, admin);
+  assert.equal(adj.body.onHand, 50);
+  assert.equal((await call('POST', '/api/admin/stock/adjust', { warehouseId: 'rumais', productId: 'p025', qty: 5, reason: 'damage' }, admin)).status, 400);
+});
+
+test('slots: fill up and auto-close, re-plan and roster', async () => {
+  const admin = (await call('POST', '/api/admin/login', { password: 'barzman-demo' })).body.token;
+  // Only VAN-01 on duty for 12-4 that day, with a 1-pallet load, makes the slot easy to fill.
+  const roster = (await call('GET', '/api/admin/roster', undefined, admin)).body;
+  const day = roster.days[4]; // a day no earlier test books
+  for (const d of roster.drivers.slice(1)) await call('POST', '/api/admin/roster', { day, driverId: d.id, slotId: 's2', off: true }, admin);
+  await call('PATCH', `/api/admin/drivers/${roster.drivers[0].id}`, { pallets: 1 }, admin);
+
+  const token = (await call('POST', '/api/auth/verify', { phone: '+968 9777 0000', code: '1234' })).body.token;
+  const addr = (await call('POST', '/api/me/addresses', { label: 'Office', lat: 23.6135, lng: 58.4790 }, token)).body.addressId;
+  const status = async () => (await call('POST', '/api/slots', { addressId: addr, items: [{ productId: 'd189', qty: 10 }] }, token))
+    .body.days.find((d: any) => d.date === day).slots.find((s: any) => s.id === 's2').status;
+  assert.notEqual(await status(), 'full');
+  let booked = 0;
+  for (let i = 0; i < 20; i++) {
+    const r = await call('POST', '/api/orders', { items: [{ productId: 'd189', qty: 10 }], addressId: addr, deliveryDate: day, slot: 's2', paymentMethod: 'cod' }, token);
+    if (r.status !== 200) { assert.equal(r.body.error, 'slot_full'); break; }
+    booked++;
+  }
+  assert.equal(booked, 3); // 3 x 51.6 EF fit in 165, the 4th does not
+  assert.equal(await status(), 'full');
+
+  // Put a second van back on duty: the slot opens again and a re-plan spreads the stops.
+  await call('POST', '/api/admin/roster', { day, driverId: roster.drivers[1].id, slotId: 's2', off: false }, admin);
+  assert.notEqual(await status(), 'full');
+  const plan = await call('POST', '/api/admin/plan/replan', { date: day, warehouseId: 'rumais' }, admin);
+  assert.equal(plan.status, 200, JSON.stringify(plan.body));
+  const stops = plan.body.runs.flatMap((r: any) => r.stops);
+  assert.equal(stops.length, booked);
+  assert.ok(stops.every((s: any) => s.etaMin >= 12 * 60 && s.etaMin <= 16 * 60));
+
+  const frozen = await call('POST', '/api/admin/plan/freeze', { date: day, warehouseId: 'rumais', frozen: true }, admin);
+  assert.equal(frozen.body.frozen, true);
+  assert.ok(frozen.body.loadSheet.length >= 1);
+  assert.equal(await status(), 'closed');
+  await call('PATCH', `/api/admin/drivers/${roster.drivers[0].id}`, { pallets: 8 }, admin);
 });

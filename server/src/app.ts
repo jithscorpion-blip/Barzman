@@ -9,11 +9,16 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { HttpError, one, pool, q, tx, type Db } from './db.ts';
 import {
-  advance, canMove, fmtOmr, nearestArea, nextDeliveryDates, nextOnWeekday, omanToday, quote, settleBottles, testCharge,
+  addDays, advance, canMove, fmtOmr, nearestArea, nextOnWeekday, omanToday, quote, settleBottles, testCharge,
   type QuoteProduct, type Status,
 } from './logic.ts';
+import {
+  activeSlots, availability, dispatchStock, getSettings, moveOrder, moveStock, OPEN_STATUSES, planView,
+  reserveSlot, replanDay, resequence, returnStock, setFrozen, slotLabelOf, stockRows,
+} from './capacity.ts';
 
 const DEMO_OTP = '1234';
+const STOCK_REASONS = ['production_receipt', 'count_correction', 'damage', 'expiry', 'transfer'] as const;
 const REASON_CODES = ['not_home', 'wrong_address', 'refused', 'van_issue', 'out_of_stock', 'customer_request', 'duplicate', 'payment'] as const;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'barzman-demo';
 const DELIVERY_MINUTES = 40; // simulated drive time once a van is out for delivery
@@ -77,26 +82,22 @@ type CreateOrder = {
   addressId: number;
   items: { productId: string; qty: number }[];
   deliveryDate: string;
-  slot: string;
+  slot: string; // slot template id (s1, s2, s3)
   paymentMethod: 'wallet' | 'card' | 'cod';
   card?: { number: string };
   cardLast4?: string | null; // card already on file (subscriptions)
   channel: 'app' | 'web' | 'backoffice' | 'subscription';
   subscriptionId?: number;
-  skipSlotCheck?: boolean;
+  skipHorizon?: boolean; // first subscription delivery can fall one day past the booking window
+  force?: boolean; // book even if the slot is full (subscription runs); the planner flags the overflow
   walletFallbackToCod?: boolean;
 };
 
 async function createOrder(c: pg.PoolClient, o: CreateOrder) {
   const cust = await loadCustomer(c, o.customerId, true);
-  const addr = await one(c, `select a.*, ar.delivery_days, ar.slots, ar.route_code from addresses a
-    join areas ar on ar.id = a.area_id where a.id=$1 and a.customer_id=$2 and not a.archived`, [o.addressId, o.customerId]);
+  if (cust.status !== 'active') throw new HttpError(403, 'customer_on_hold');
+  const addr = await one(c, `select a.* from addresses a where a.id=$1 and a.customer_id=$2 and not a.archived`, [o.addressId, o.customerId]);
   if (!addr) throw new HttpError(400, 'address_not_found');
-  if (!o.skipSlotCheck) {
-    const dates = nextDeliveryDates(addr.delivery_days, omanToday(), 8);
-    if (!dates.includes(o.deliveryDate)) throw new HttpError(400, 'date_not_on_route');
-    if (!addr.slots.includes(o.slot)) throw new HttpError(400, 'slot_not_available');
-  }
   const cat = await catalogMap(c);
   // Bottles already promised to undelivered orders cannot be swapped twice.
   const pending = await one<{ n: number }>(c, `select coalesce(sum(empties_expected),0)::int as n from orders
@@ -106,6 +107,13 @@ async function createOrder(c: pg.PoolClient, o: CreateOrder) {
     qt = quote(o.items, cat, Math.max(0, cust.bottles_held - (pending?.n ?? 0)));
   } catch {
     throw new HttpError(400, 'bad_items');
+  }
+
+  // Slot capacity (time + EF) picks the van; then stock is checked against what is not yet promised.
+  const slot = await reserveSlot(c, { addressId: o.addressId, date: o.deliveryDate, slotId: o.slot, lines: qt.lines, force: o.force, skipHorizon: o.skipHorizon });
+  const avail = new Map((await stockRows(c, slot.warehouseId, true)).map((r) => [r.product_id, r.available]));
+  for (const l of qt.lines) {
+    if ((avail.get(l.productId) ?? 0) < l.qty) throw new HttpError(409, 'out_of_stock', l.productId);
   }
 
   let method = o.paymentMethod;
@@ -133,13 +141,13 @@ async function createOrder(c: pg.PoolClient, o: CreateOrder) {
     paymentStatus = 'paid';
   }
 
-  const driver = await one<{ id: number }>(c, 'select id from drivers where route_code=$1 order by id limit 1', [addr.route_code]);
   const ord = await one<{ id: number }>(c, `insert into orders
     (number, customer_id, address_id, subscription_id, driver_id, channel, delivery_date, slot, payment_method, payment_status,
-     card_last4, goods_baisa, deposit_baisa, total_baisa, empties_expected, new_bottles)
-    values ('tmp-' || gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
-  [o.customerId, o.addressId, o.subscriptionId ?? null, driver?.id ?? null, o.channel, o.deliveryDate, o.slot, method,
-    paymentStatus, last4, qt.goods_baisa, qt.deposit_baisa, qt.total_baisa, qt.empties_expected, qt.new_bottles]);
+     card_last4, goods_baisa, deposit_baisa, total_baisa, empties_expected, new_bottles, slot_id, warehouse_id, ef, service_min)
+    values ('tmp-' || gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) returning id`,
+  [o.customerId, o.addressId, o.subscriptionId ?? null, slot.driverId, o.channel, o.deliveryDate, slot.slotLabel, method,
+    paymentStatus, last4, qt.goods_baisa, qt.deposit_baisa, qt.total_baisa, qt.empties_expected, qt.new_bottles,
+    o.slot, slot.warehouseId, slot.ef, slot.serviceMin]);
   const number = `BZ-${o.deliveryDate.slice(2).replaceAll('-', '')}-${String(ord!.id).padStart(4, '0')}`;
   await q(c, 'update orders set number=$2 where id=$1', [ord!.id, number]);
   for (const l of qt.lines) {
@@ -150,6 +158,7 @@ async function createOrder(c: pg.PoolClient, o: CreateOrder) {
     await addWallet(c, o.customerId, 'payment', -qt.total_baisa, number);
   }
   await event(c, ord!.id, 'placed', note);
+  await resequence(c, slot.day, slot.driverId, slot.settings);
   return { id: ord!.id, number };
 }
 
@@ -180,7 +189,7 @@ function tracking(o: any) {
 
 async function customerSummary(db: Db, customerId: number) {
   const c = await loadCustomer(db, customerId);
-  const addresses = await q(db, `select a.*, ar.name_en as area_en, ar.name_ar as area_ar, ar.route_code, ar.delivery_days, ar.slots
+  const addresses = await q(db, `select a.*, ar.name_en as area_en, ar.name_ar as area_ar, ar.route_code
     from addresses a join areas ar on ar.id=a.area_id where customer_id=$1 and not a.archived order by is_default desc, a.id`, [customerId]);
   const next = await one(db, `select id, number, delivery_date, slot, status, total_baisa,
       (select coalesce(sum(qty),0)::int from order_items where order_id=o.id) as units
@@ -210,17 +219,18 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   // ---------- Public ----------
   app.get('/api/health', async () => ({ ok: true, today: omanToday() }));
 
-  app.get('/api/catalog', async () => {
-    const products = await q(pool, 'select * from products where active order by sort');
-    const areas = await q(pool, 'select * from areas order by name_en');
-    return { products, areas };
-  });
+  // Public Mapbox token (pk.) for map tiles and road routes in the browser; null means OpenStreetMap.
+  app.get('/api/config', async () => ({ mapboxToken: process.env.MAPBOX_PUBLIC_TOKEN?.startsWith('pk.') ? process.env.MAPBOX_PUBLIC_TOKEN : null }));
 
-  app.get('/api/areas/:id/slots', async (req) => {
-    const { id } = req.params as { id: string };
-    const a = await one(pool, 'select * from areas where id=$1', [id]);
-    if (!a) throw new HttpError(404, 'area_not_found');
-    return { area: a, dates: nextDeliveryDates(a.delivery_days, omanToday(), 6), slots: a.slots };
+  app.get('/api/catalog', async (req) => {
+    const { warehouse } = req.query as { warehouse?: string };
+    const wh = warehouse ?? (await one(pool, 'select id from warehouses where active order by id limit 1'))?.id;
+    const avail = new Map(wh ? (await stockRows(pool, wh)).map((r) => [r.product_id, r.available]) : []);
+    const products = (await q(pool, 'select * from products where active order by sort'))
+      .map((p) => ({ ...p, available: Math.max(0, avail.get(p.id) ?? 0) }));
+    const areas = await q(pool, 'select id, name_en, name_ar, route_code, lat, lng from areas where active order by name_en');
+    const slots = (await activeSlots(pool)).map((s) => ({ id: s.id, label: slotLabelOf(s) }));
+    return { products, areas, slots };
   });
 
   // ---------- Customer auth (demo OTP) ----------
@@ -230,12 +240,15 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   });
 
   app.post('/api/auth/verify', async (req) => {
-    const b = z.object({ phone: phoneSchema, code: z.string(), name: z.string().max(60).optional() }).parse(req.body);
+    const b = z.object({ phone: phoneSchema, code: z.string(), name: z.string().max(60).optional(), channel: z.enum(['app', 'web']).default('app') }).parse(req.body);
     if (b.code.trim() !== DEMO_OTP) throw new HttpError(400, 'wrong_code');
     const phone = normalizePhone(b.phone);
     return tx(async (c) => {
       let cu = await one<{ id: number }>(c, 'select id from customers where phone=$1', [phone]);
-      if (!cu) cu = await one(c, 'insert into customers (phone, name) values ($1,$2) returning id', [phone, b.name ?? '']);
+      if (!cu) {
+        cu = await one(c, `insert into customers (phone, name, source) values ($1,$2,$3) returning id`, [phone, b.name ?? '', b.channel]);
+        await q(c, `update customers set code = 'BRZ-C-' || lpad(id::text, 6, '0') where id=$1`, [cu!.id]);
+      }
       const token = await newSession(c, 'customer', cu!.id);
       return { token, customer: await customerSummary(c, cu!.id) };
     });
@@ -265,19 +278,19 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
 
   async function resolveArea(areaId: string | undefined, lat?: number, lng?: number) {
     if (areaId) {
-      const area = await one(pool, 'select id from areas where id=$1', [areaId]);
+      const area = await one(pool, 'select id from areas where id=$1 and active', [areaId]);
       if (!area) throw new HttpError(400, 'area_not_found');
       return areaId;
     }
     if (lat == null || lng == null) throw new HttpError(400, 'area_required');
-    const n = nearestArea(await q(pool, 'select * from areas'), { lat, lng });
+    const n = nearestArea(await q(pool, 'select * from areas where active'), { lat, lng });
     if (!n || !n.covered) throw new HttpError(400, 'outside_area');
     return n.area.id as string;
   }
 
   app.get('/api/areas/nearest', async (req) => {
     const p = z.object({ lat: z.coerce.number(), lng: z.coerce.number() }).parse(req.query);
-    const n = nearestArea(await q(pool, 'select * from areas'), p);
+    const n = nearestArea(await q(pool, 'select * from areas where active'), p);
     return n ? { area: n.area, km: Math.round(n.km * 10) / 10, covered: n.covered } : { area: null, km: null, covered: false };
   });
 
@@ -342,6 +355,15 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       }
     });
     return customerSummary(pool, a.customerId!);
+  });
+
+  // Bookable dates and slots for this address and cart. Full slots and slots past cut-off come back closed.
+  app.post('/api/slots', async (req) => {
+    const a = await auth(req, 'customer');
+    const b = z.object({ addressId: z.number().int(), items: z.array(z.object({ productId: z.string(), qty: z.number().int().min(1).max(50) })).max(20).default([]) }).parse(req.body);
+    const addr = await one(pool, 'select id from addresses where id=$1 and customer_id=$2 and not archived', [b.addressId, a.customerId]);
+    if (!addr) throw new HttpError(400, 'address_not_found');
+    return availability(pool, b.addressId, b.items);
   });
 
   app.post('/api/quote', async (req) => {
@@ -433,11 +455,10 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     const result = await tx(async (c) => {
       const p = await one(c, 'select * from products where id=$1 and subscribable', [b.productId]);
       if (!p) throw new HttpError(400, 'not_subscribable');
-      const addr = await one(c, `select a.id, ar.delivery_days, ar.slots from addresses a join areas ar on ar.id=a.area_id
-        where a.id=$1 and a.customer_id=$2 and not a.archived`, [b.addressId, a.customerId]);
+      const addr = await one(c, `select a.id from addresses a where a.id=$1 and a.customer_id=$2 and not a.archived`, [b.addressId, a.customerId]);
       if (!addr) throw new HttpError(400, 'address_not_found');
-      if (!addr.delivery_days.includes(b.deliveryDay)) throw new HttpError(400, 'day_not_on_route');
-      if (!addr.slots.includes(b.slot)) throw new HttpError(400, 'slot_not_available');
+      const tpl = await one(c, 'select * from slot_templates where id=$1 and active', [b.slot]);
+      if (!tpl) throw new HttpError(400, 'slot_not_available');
       let last4: string | null = null;
       if (b.paymentMethod === 'card') {
         if (!b.card) throw new HttpError(400, 'card_required');
@@ -448,13 +469,13 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       await q(c, `update subscriptions set status='cancelled' where customer_id=$1 and product_id=$2 and status<>'cancelled'`, [a.customerId, b.productId]);
       const first = nextOnWeekday(b.deliveryDay, omanToday());
       const s = await one<{ id: number }>(c, `insert into subscriptions (customer_id,address_id,product_id,qty,frequency,delivery_day,slot,
-        payment_method,card_last4,next_date) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-      [a.customerId, b.addressId, b.productId, b.qty, b.frequency, b.deliveryDay, b.slot, b.paymentMethod, last4, advance(first, b.frequency)]);
+        payment_method,card_last4,next_date,slot_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+      [a.customerId, b.addressId, b.productId, b.qty, b.frequency, b.deliveryDay, slotLabelOf(tpl), b.paymentMethod, last4, advance(first, b.frequency), b.slot]);
       // The first delivery is booked straight away so the customer sees it under orders.
       const order = await createOrder(c, {
         customerId: a.customerId!, addressId: b.addressId, items: [{ productId: b.productId, qty: b.qty }],
         deliveryDate: first, slot: b.slot, paymentMethod: b.paymentMethod, cardLast4: last4, channel: 'subscription',
-        subscriptionId: s!.id, skipSlotCheck: true, walletFallbackToCod: true,
+        subscriptionId: s!.id, walletFallbackToCod: true, skipHorizon: true,
       });
       return { subscriptionId: s!.id, firstOrder: order };
     });
@@ -503,7 +524,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     if (date) { params.push(date); where.push(`o.delivery_date = $${params.length}`); }
     if (route) { params.push(route); where.push(`ar.route_code = $${params.length}`); }
     return q(pool, `select o.id, o.number, o.status, o.channel, o.delivery_date, o.slot, o.payment_method, o.payment_status,
-        o.total_baisa, o.deposit_baisa, o.empties_expected, o.empties_collected, o.created_at,
+        o.total_baisa, o.deposit_baisa, o.empties_expected, o.empties_collected, o.created_at, o.slot_id, o.stop_seq, o.eta_min, o.ef,
         cu.name as customer_name, cu.phone as customer_phone, ar.name_en as area_en, ar.route_code, d.name as driver_name, d.van_no,
         (select string_agg(p.name_en || ' x' || oi.qty, ', ') from order_items oi join products p on p.id=oi.product_id where oi.order_id=o.id) as summary
       from orders o join customers cu on cu.id=o.customer_id join addresses a on a.id=o.address_id join areas ar on ar.id=a.area_id
@@ -524,7 +545,9 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
 
   app.get('/api/admin/customers', async (req) => {
     await auth(req, 'admin');
-    return q(pool, `select c.id, c.name, c.phone, c.wallet_baisa, c.bottles_held, c.deposit_baisa, c.created_at,
+    return q(pool, `select c.id, c.code, c.name, c.phone, c.ctype, c.status, c.pay_terms, c.credit_limit_baisa, c.notes, c.source,
+      c.ns_customer_id, c.wallet_baisa, c.bottles_held, c.deposit_baisa, c.created_at,
+      (select count(*)::int from addresses where customer_id=c.id and not archived) as addresses,
       (select count(*)::int from orders where customer_id=c.id) as orders,
       (select count(*)::int from subscriptions where customer_id=c.id and status='active') as subscriptions
       from customers c order by c.created_at desc limit 300`);
@@ -550,6 +573,8 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       if (b.status === 'cancelled') return cancelOrder(c, o, reasonNote ?? 'Cancelled by back office');
       if (b.status === 'delivered') return deliverOrder(c, o, b.emptiesCollected, b.note);
       if (b.status === 'failed' && o.payment_status === 'paid') await refund(c, o);
+      if (b.status === 'loaded') await dispatchStock(c, o);
+      if (b.status === 'failed') await returnStock(c, o);
       await q(c, 'update orders set status=$2 where id=$1', [id, b.status]);
       await event(c, id, b.status, reasonNote ?? '');
     });
@@ -562,18 +587,263 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     const upTo = date ?? omanToday();
     const subs = await q(pool, `select * from subscriptions where status='active' and next_date <= $1`, [upTo]);
     const created: string[] = [];
+    const skipped: string[] = [];
+    const fallbackSlot = (await activeSlots(pool))[0]?.id ?? 's1';
     for (const s of subs) {
       await tx(async (c) => {
         const o = await createOrder(c, {
           customerId: s.customer_id, addressId: s.address_id, items: [{ productId: s.product_id, qty: s.qty }],
-          deliveryDate: s.next_date, slot: s.slot, paymentMethod: s.payment_method, cardLast4: s.card_last4,
-          channel: 'subscription', subscriptionId: s.id, skipSlotCheck: true, walletFallbackToCod: true,
+          deliveryDate: s.next_date, slot: s.slot_id ?? fallbackSlot, paymentMethod: s.payment_method, cardLast4: s.card_last4,
+          channel: 'subscription', subscriptionId: s.id, force: true, walletFallbackToCod: true,
         });
         await q(c, 'update subscriptions set next_date=$2 where id=$1', [s.id, advance(s.next_date, s.frequency)]);
         created.push(o.number);
+      }).catch((e) => {
+        // A subscription whose product is out of stock is skipped this round, not silently dropped.
+        if (e instanceof HttpError) skipped.push(`#${s.id} ${e.code}`); else throw e;
       });
     }
-    return { created };
+    return { created, skipped };
+  });
+
+  // ---------- Back office: customer master ----------
+  const custSchema = z.object({
+    name: z.string().trim().max(60).optional(), ctype: z.enum(['home', 'office', 'b2b']).optional(),
+    status: z.enum(['active', 'on_hold', 'closed']).optional(), payTerms: z.enum(['prepaid', 'cod', 'credit']).optional(),
+    creditLimitBaisa: z.number().int().min(0).max(100_000_000).optional(), notes: z.string().max(300).optional(),
+  });
+
+  app.get('/api/admin/customers/:id', async (req) => {
+    await auth(req, 'admin');
+    const id = Number((req.params as any).id);
+    const c = await one(pool, 'select * from customers where id=$1', [id]);
+    if (!c) throw new HttpError(404, 'customer_not_found');
+    c.addresses = await q(pool, `select a.*, ar.name_en as area_en from addresses a join areas ar on ar.id=a.area_id
+      where customer_id=$1 and not archived order by is_default desc, a.id`, [id]);
+    c.recentOrders = await q(pool, `select id, number, status, delivery_date, slot, total_baisa from orders where customer_id=$1 order by id desc limit 10`, [id]);
+    return c;
+  });
+
+  app.post('/api/admin/customers', async (req) => {
+    await auth(req, 'admin');
+    const b = custSchema.extend({ phone: phoneSchema }).parse(req.body);
+    const phone = normalizePhone(b.phone);
+    return tx(async (c) => {
+      if (await one(c, 'select 1 from customers where phone=$1', [phone])) throw new HttpError(409, 'phone_exists');
+      const r = await one(c, `insert into customers (phone, name, ctype, status, pay_terms, credit_limit_baisa, notes, source)
+        values ($1,$2,$3,$4,$5,$6,$7,'backoffice') returning id`,
+      [phone, b.name ?? '', b.ctype ?? 'home', b.status ?? 'active', b.payTerms ?? 'prepaid', b.creditLimitBaisa ?? 0, b.notes ?? '']);
+      await q(c, `update customers set code = 'BRZ-C-' || lpad(id::text, 6, '0') where id=$1`, [r.id]);
+      return one(c, 'select * from customers where id=$1', [r.id]);
+    });
+  });
+
+  app.patch('/api/admin/customers/:id', async (req) => {
+    await auth(req, 'admin');
+    const id = Number((req.params as any).id);
+    const b = custSchema.parse(req.body);
+    const r = await one(pool, `update customers set name=coalesce($2,name), ctype=coalesce($3,ctype), status=coalesce($4,status),
+      pay_terms=coalesce($5,pay_terms), credit_limit_baisa=coalesce($6,credit_limit_baisa), notes=coalesce($7,notes) where id=$1 returning *`,
+    [id, b.name ?? null, b.ctype ?? null, b.status ?? null, b.payTerms ?? null, b.creditLimitBaisa ?? null, b.notes ?? null]);
+    if (!r) throw new HttpError(404, 'customer_not_found');
+    return r;
+  });
+
+  // ---------- Back office: warehouses and stock ----------
+  app.get('/api/admin/warehouses', async (req) => {
+    await auth(req, 'admin');
+    return q(pool, 'select * from warehouses order by id');
+  });
+
+  app.patch('/api/admin/warehouses/:id', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({ nameEn: z.string().trim().min(2).max(60).optional(), nameAr: z.string().trim().min(2).max(60).optional(), lat: latSchema.optional(), lng: lngSchema.optional() }).parse(req.body);
+    const r = await one(pool, `update warehouses set name_en=coalesce($2,name_en), name_ar=coalesce($3,name_ar), lat=coalesce($4,lat), lng=coalesce($5,lng)
+      where id=$1 returning *`, [(req.params as any).id, b.nameEn ?? null, b.nameAr ?? null, b.lat ?? null, b.lng ?? null]);
+    if (!r) throw new HttpError(404, 'warehouse_not_found');
+    return r;
+  });
+
+  app.get('/api/admin/stock', async (req) => {
+    await auth(req, 'admin');
+    const { warehouse } = req.query as { warehouse?: string };
+    const s = await getSettings(pool);
+    const wh = warehouse ?? (await one(pool, 'select id from warehouses order by id limit 1'))?.id;
+    const rows = await stockRows(pool, wh);
+    const prods = new Map((await q(pool, 'select id, sku, name_en, name_ar, upp from products')).map((p) => [p.id, p]));
+    const ledger = await q(pool, `select l.*, p.sku from stock_ledger l join products p on p.id=l.product_id
+      where warehouse_id=$1 order by l.at desc, l.id desc limit 30`, [wh]);
+    return {
+      warehouse: wh, baseUpp: s.baseUpp, ledger,
+      rows: rows.map((r) => { const p = prods.get(r.product_id); return { ...r, ...p, ef: Math.round((s.baseUpp / p.upp) * 1000) / 1000 }; }),
+    };
+  });
+
+  app.post('/api/admin/stock/adjust', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({
+      warehouseId: z.string(), productId: z.string(), qty: z.number().int().min(-100000).max(100000).refine((n) => n !== 0),
+      reason: z.enum(STOCK_REASONS), note: z.string().max(120).default(''),
+    }).parse(req.body);
+    const kind = b.reason === 'production_receipt' ? 'receipt' : b.reason === 'damage' || b.reason === 'expiry' ? 'damage' : 'adjustment';
+    if (kind === 'receipt' && b.qty < 0) throw new HttpError(400, 'bad_quantity');
+    if (kind === 'damage' && b.qty > 0) throw new HttpError(400, 'bad_quantity');
+    const onHand = await tx((c) => moveStock(c, b.warehouseId, b.productId, b.qty, kind, `Reason: ${b.reason}${b.note ? ` · ${b.note}` : ''}`));
+    return { onHand };
+  });
+
+  app.patch('/api/admin/products/:id', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({ upp: z.number().int().min(1).max(10000) }).parse(req.body);
+    const r = await one(pool, 'update products set upp=$2 where id=$1 returning id, upp', [(req.params as any).id, b.upp]);
+    if (!r) throw new HttpError(404, 'product_not_found');
+    return r;
+  });
+
+  // ---------- Back office: slots, settings, roster ----------
+  app.get('/api/admin/slots', async (req) => {
+    await auth(req, 'admin');
+    return (await q(pool, 'select * from slot_templates order by start_min, sort')).map((s) => ({ ...s, label: slotLabelOf(s) }));
+  });
+
+  app.put('/api/admin/slots', async (req) => {
+    await auth(req, 'admin');
+    const b = z.array(z.object({ id: z.string().regex(/^s\d{1,2}$/), startMin: z.number().int().min(0).max(1439), endMin: z.number().int().min(1).max(1440), active: z.boolean() }))
+      .min(1).max(6).parse(req.body);
+    const live = b.filter((x) => x.active).sort((x, y) => x.startMin - y.startMin);
+    if (!live.length) throw new HttpError(400, 'need_one_slot');
+    for (const x of b) if (x.endMin - x.startMin < 60) throw new HttpError(400, 'slot_too_short');
+    for (let i = 1; i < live.length; i++) if (live[i].startMin < live[i - 1].endMin) throw new HttpError(400, 'slots_overlap');
+    await tx(async (c) => {
+      let n = 0;
+      for (const x of b) {
+        await q(c, `insert into slot_templates (id,start_min,end_min,active,sort) values ($1,$2,$3,$4,$5)
+          on conflict (id) do update set start_min=$2, end_min=$3, active=$4, sort=$5`, [x.id, x.startMin, x.endMin, x.active, n++]);
+      }
+    });
+    return (await q(pool, 'select * from slot_templates order by start_min, sort')).map((s) => ({ ...s, label: slotLabelOf(s) }));
+  });
+
+  app.get('/api/admin/settings', async (req) => {
+    await auth(req, 'admin');
+    return getSettings(pool);
+  });
+
+  app.put('/api/admin/settings', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({
+      baseUpp: z.number().int().min(1).max(10000), serviceMin: z.number().int().min(5).max(60), serviceMax: z.number().int().min(5).max(90),
+      truckFactor: z.number().min(1).max(2), roadFactor: z.number().min(1).max(2), maxShiftMin: z.number().int().min(240).max(900), urbanKmh: z.number().min(10).max(80), highwayKmh: z.number().min(30).max(120), urbanKm: z.number().min(0).max(50),
+      horizonDays: z.number().int().min(1).max(21), cutoffMin: z.number().int().min(0).max(1440), fewLeft: z.number().int().min(0).max(20),
+    }).partial().parse(req.body);
+    await tx(async (c) => {
+      for (const [k, v] of Object.entries(b)) await q(c, `insert into settings (key,value) values ($1,$2) on conflict (key) do update set value=$2`, [k, JSON.stringify(v)]);
+    });
+    const s = await getSettings(pool);
+    if (s.serviceMax < s.serviceMin) throw new HttpError(400, 'service_range');
+    return s;
+  });
+
+  app.patch('/api/admin/drivers/:id', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({ pallets: z.number().int().min(1).max(30).optional(), active: z.boolean().optional(), warehouseId: z.string().optional() }).parse(req.body);
+    const r = await one(pool, `update drivers set pallets=coalesce($2,pallets), active=coalesce($3,active), warehouse_id=coalesce($4,warehouse_id)
+      where id=$1 returning *`, [Number((req.params as any).id), b.pallets ?? null, b.active ?? null, b.warehouseId ?? null]);
+    if (!r) throw new HttpError(404, 'driver_not_found');
+    return r;
+  });
+
+  app.get('/api/admin/roster', async (req) => {
+    await auth(req, 'admin');
+    const { from } = req.query as { from?: string };
+    const s = await getSettings(pool);
+    const start = from ?? omanToday();
+    const days = Array.from({ length: s.horizonDays }, (_, i) => addDays(start, i));
+    const drivers = await q(pool, 'select * from drivers order by id');
+    const off = await q(pool, 'select day, driver_id, slot_id from driver_off where day between $1 and $2', [days[0], days[days.length - 1]]);
+    const load = await q(pool, `select delivery_date as day, driver_id, slot_id, count(*)::int as stops from orders
+      where delivery_date between $1 and $2 and status = any($3) and driver_id is not null group by 1,2,3`, [days[0], days[days.length - 1], OPEN_STATUSES]);
+    const slots = (await activeSlots(pool)).map((x) => ({ id: x.id, label: slotLabelOf(x) }));
+    return { days, drivers, off, load, slots, baseUpp: s.baseUpp };
+  });
+
+  app.post('/api/admin/roster', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), driverId: z.number().int(), slotId: z.string(), off: z.boolean() }).parse(req.body);
+    await tx(async (c) => {
+      if (b.off) {
+        await q(c, 'insert into driver_off (day, driver_id, slot_id) values ($1,$2,$3) on conflict do nothing', [b.day, b.driverId, b.slotId]);
+        // Stops already on this van go back to the pool; the next re-plan spreads them over the vans on duty.
+        await q(c, `update orders set driver_id=null, stop_seq=null, eta_min=null where delivery_date=$1 and driver_id=$2 and slot_id=$3
+          and status in ('placed','confirmed')`, [b.day, b.driverId, b.slotId]);
+      } else {
+        await q(c, 'delete from driver_off where day=$1 and driver_id=$2 and slot_id=$3', [b.day, b.driverId, b.slotId]);
+      }
+    });
+    return { ok: true };
+  });
+
+  // ---------- Back office: planning ----------
+  const bucketSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), warehouseId: z.string() });
+
+  app.get('/api/admin/plan', async (req) => {
+    await auth(req, 'admin');
+    return planView(pool, bucketSchema.parse(req.query));
+  });
+
+  app.post('/api/admin/plan/replan', async (req) => {
+    await auth(req, 'admin');
+    const b = bucketSchema.parse(req.body);
+    const r = await tx((c) => replanDay(c, b));
+    return { ...(await planView(pool, b)), overflow: r.overflow };
+  });
+
+  app.post('/api/admin/plan/move', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({ orderId: z.number().int(), driverId: z.number().int() }).parse(req.body);
+    await tx((c) => moveOrder(c, b.orderId, b.driverId));
+    const o = await one(pool, 'select delivery_date, warehouse_id from orders where id=$1', [b.orderId]);
+    return planView(pool, { date: o.delivery_date, warehouseId: o.warehouse_id });
+  });
+
+  app.post('/api/admin/plan/freeze', async (req) => {
+    await auth(req, 'admin');
+    const b = bucketSchema.extend({ frozen: z.boolean() }).parse(req.body);
+    await tx((c) => setFrozen(c, b, b.frozen));
+    return planView(pool, b);
+  });
+
+  // Demo only: books sample orders from made-up customers around Muscat, through the same capacity
+  // check as real bookings, so the planning board has something to show. Stops when the slot is full.
+  app.post('/api/admin/demo/orders', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), slotId: z.string(), count: z.number().int().min(1).max(40).default(12) }).parse(req.body);
+    const areas = (await q(pool, `select * from areas where active order by id`));
+    const items = [[{ productId: 'r189', qty: 2 }], [{ productId: 'd189', qty: 3 }], [{ productId: 'r189', qty: 4 }, { productId: 'p15', qty: 1 }], [{ productId: 'p05', qty: 2 }], [{ productId: 'r189', qty: 1 }]];
+    const made: string[] = [];
+    let stop = '';
+    const n0 = (await one(pool, `select count(*)::int as n from customers where phone like '+9689990%'`))!.n;
+    for (let i = 0; i < b.count && !stop; i++) {
+      const k = n0 + i;
+      const ar = areas[k % areas.length];
+      // Deterministic spread of pins around the area centre (about ±1.5 km).
+      const lat = ar.lat + (((k * 37) % 29) - 14) * 0.001;
+      const lng = ar.lng + (((k * 53) % 31) - 15) * 0.001;
+      try {
+        await tx(async (c) => {
+          const cu = await one(c, `insert into customers (phone, name, source, ctype) values ($1,$2,'backoffice',$3) returning id`,
+            [`+9689990${String(k).padStart(4, '0')}`, `Demo customer ${k + 1}`, k % 4 === 0 ? 'office' : 'home']);
+          await q(c, `update customers set code = 'BRZ-C-' || lpad(id::text, 6, '0') where id=$1`, [cu.id]);
+          const ad = await one(c, `insert into addresses (customer_id,label,area_id,building,lat,lng,geo_text) values ($1,'Home',$2,$3,$4,$5,$6) returning id`,
+            [cu.id, ar.id, `Demo building ${k + 1}`, lat, lng, `${ar.name_en} (demo pin)`]);
+          const o = await createOrder(c, { customerId: cu.id, addressId: ad.id, items: items[k % items.length], deliveryDate: b.date, slot: b.slotId, paymentMethod: 'cod', channel: 'backoffice' });
+          made.push(o.number);
+        });
+      } catch (e) {
+        if (e instanceof HttpError) stop = e.code; else throw e;
+      }
+    }
+    return { created: made, stoppedBy: stop || null };
   });
 
   // ---------- Website + back office (built SPA) ----------
@@ -598,7 +868,10 @@ async function refund(c: pg.PoolClient, o: any) {
 async function cancelOrder(c: pg.PoolClient, o: any, note: string) {
   if (!canMove(o.status, 'cancelled')) throw new HttpError(409, 'cannot_cancel');
   await refund(c, o);
-  await q(c, `update orders set status='cancelled' where id=$1`, [o.id]);
+  await q(c, `update orders set status='cancelled', stop_seq=null, eta_min=null where id=$1`, [o.id]);
+  if (o.slot_id && o.warehouse_id) {
+    await resequence(c, { date: o.delivery_date, warehouseId: o.warehouse_id }, o.driver_id, await getSettings(c));
+  }
   await event(c, o.id, 'cancelled', note + (o.payment_status === 'paid' ? ` · ${fmtOmr(o.total_baisa)} refunded` : ''));
 }
 

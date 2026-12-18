@@ -3,11 +3,11 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api, ApiErr, type Address } from './api';
 import { useApp } from './state';
-import { dayName, errorText } from '../../shared/i18n';
+import { errorText } from '../../shared/i18n';
 
-// OpenStreetMap tiles and Nominatim reverse geocoding: free, fine for a demo's traffic.
-// For production volume switch to a paid tile/geocoding plan (MapTiler, Mapbox, Google).
-const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+// Base map from maps.ts (Mapbox Streets when a public token is set, else OpenStreetMap).
+// Nominatim reverse geocoding: free, fine for a demo's traffic; use a paid geocoder for production.
+import { addBaseLayer } from './maps';
 const MUSCAT = { lat: 23.588, lng: 58.428 };
 
 const pinIcon = L.divIcon({
@@ -30,7 +30,7 @@ export function MapPicker({ value, onChange, height = 300 }: { value: Pin | null
     if (!el.current || map.current) return;
     const start = value ?? MUSCAT;
     const m = L.map(el.current, { zoomControl: true, attributionControl: true }).setView([start.lat, start.lng], value ? 17 : 12);
-    L.tileLayer(TILES, { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(m);
+    addBaseLayer(m);
     const mk = L.marker([start.lat, start.lng], { draggable: true, icon: pinIcon, keyboard: true, title: 'Delivery pin' }).addTo(m);
     mk.on('dragend', () => { const p = mk.getLatLng(); cb.current({ lat: p.lat, lng: p.lng }); });
     m.on('click', (e: L.LeafletMouseEvent) => { mk.setLatLng(e.latlng); cb.current({ lat: e.latlng.lat, lng: e.latlng.lng }); });
@@ -124,7 +124,7 @@ export function AddressEditor({ address, onDone, onCancel }: { address?: Address
       <MapPicker value={pin} onChange={setPin} />
       {msg && <p className="hint">{msg}</p>}
       {area && (area.covered
-        ? <p className="hint ok-hint">✓ {t('areaMatched', { a: name(area.area), r: area.area.route_code, d: area.area.delivery_days.map((d: number) => dayName(lang, d)).join(' · ') })}</p>
+        ? <p className="hint ok-hint">✓ {t('areaMatched', { a: name(area.area) })}</p>
         : <p className="err">{t('outsideArea')}</p>)}
       {geoText && <p className="muted small">📍 {geoText}</p>}
       <div className="form">

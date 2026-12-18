@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, type Area, type Me, type Product } from './api';
+import { api, type Area, type Me, type Product, type SlotT } from './api';
 import { t as tt, type Key, type Lang } from '../../shared/i18n';
 
 type Ctx = {
   lang: Lang; setLang: (l: Lang) => void; t: (k: Key, v?: Record<string, string | number>) => string;
   token: string | null; setToken: (t: string | null) => void;
   me: Me | null; refreshMe: () => Promise<void>;
-  products: Product[]; areas: Area[];
+  products: Product[]; areas: Area[]; slots: SlotT[]; refreshCatalog: () => Promise<void>;
   cart: Record<string, number>; setQty: (id: string, qty: number) => void; clearCart: () => void;
   name: (o: { name_en: string; name_ar: string }) => string;
 };
@@ -24,6 +24,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
+  const [slots, setSlots] = useState<SlotT[]>([]);
   const [cart, setCart] = useState<Record<string, number>>(() => stored('bz.cart', {}));
 
   useEffect(() => {
@@ -32,7 +33,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('bz.lang', JSON.stringify(lang));
   }, [lang]);
   useEffect(() => { localStorage.setItem('bz.cart', JSON.stringify(cart)); }, [cart]);
-  useEffect(() => { api('/api/catalog').then((c) => { setProducts(c.products); setAreas(c.areas); }); }, []);
+  const refreshCatalog = useCallback(async () => {
+    const c = await api('/api/catalog');
+    setProducts(c.products); setAreas(c.areas); setSlots(c.slots);
+  }, []);
+  useEffect(() => { refreshCatalog(); }, [refreshCatalog]);
+  // Stock can run out while items sit in the cart: trim the cart to what is still available.
+  useEffect(() => {
+    if (!products.length) return;
+    setCart((c) => {
+      let changed = false;
+      const n = { ...c };
+      for (const [id, qty] of Object.entries(c)) {
+        const p = products.find((x) => x.id === id);
+        const max = p ? Math.min(50, p.available) : 0;
+        if (qty > max) { changed = true; if (max <= 0) delete n[id]; else n[id] = max; }
+      }
+      return changed ? n : c;
+    });
+  }, [products]);
 
   const setToken = (v: string | null) => { setTokenState(v); localStorage.setItem('bz.token', JSON.stringify(v)); if (!v) setMe(null); };
   const refreshMe = useCallback(async () => {
@@ -42,10 +61,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { refreshMe(); }, [refreshMe]);
 
   const value = useMemo<Ctx>(() => ({
-    lang, setLang: setLangState, t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, cart,
-    setQty: (id, qty) => setCart((c) => { const n = { ...c }; if (qty <= 0) delete n[id]; else n[id] = Math.min(qty, 50); return n; }),
+    lang, setLang: setLangState, t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, slots, refreshCatalog, cart,
+    setQty: (id, qty) => setCart((c) => {
+      const max = Math.min(50, products.find((p) => p.id === id)?.available ?? 50);
+      const n = { ...c }; if (qty <= 0 || max <= 0) delete n[id]; else n[id] = Math.min(qty, max); return n;
+    }),
     clearCart: () => setCart({}),
     name: (o) => (lang === 'ar' ? o.name_ar : o.name_en),
-  }), [lang, token, me, refreshMe, products, areas, cart]);
+  }), [lang, token, me, refreshMe, products, areas, slots, refreshCatalog, cart]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }

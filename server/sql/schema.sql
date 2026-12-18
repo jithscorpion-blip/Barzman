@@ -154,3 +154,99 @@ alter table addresses add column if not exists lat double precision;
 alter table addresses add column if not exists lng double precision;
 alter table addresses add column if not exists geo_text text not null default '';
 alter table addresses add column if not exists archived boolean not null default false;
+
+-- v3: areas can be switched off (kept for old orders)
+alter table areas add column if not exists active boolean not null default true;
+
+-- v3: customer master, warehouses and stock, editable slots, capacity planning
+alter table customers add column if not exists code text;
+alter table customers add column if not exists ctype text not null default 'home';
+alter table customers add column if not exists status text not null default 'active';
+alter table customers add column if not exists pay_terms text not null default 'prepaid';
+alter table customers add column if not exists credit_limit_baisa int not null default 0;
+alter table customers add column if not exists notes text not null default '';
+alter table customers add column if not exists source text not null default 'app';
+alter table customers add column if not exists ns_customer_id text;  -- empty until NetSuite integration
+alter table customers drop constraint if exists customers_ctype_chk;
+alter table customers add constraint customers_ctype_chk check (ctype in ('home','office','b2b'));
+alter table customers drop constraint if exists customers_status_chk;
+alter table customers add constraint customers_status_chk check (status in ('active','on_hold','closed'));
+alter table customers drop constraint if exists customers_terms_chk;
+alter table customers add constraint customers_terms_chk check (pay_terms in ('prepaid','cod','credit'));
+
+-- Units per pallet. EF (equivalency factor) = base units per pallet / upp, so 1 pallet = base EF.
+alter table products add column if not exists upp int not null default 165;
+
+create table if not exists warehouses (
+  id        text primary key,
+  name_en   text not null,
+  name_ar   text not null,
+  lat       double precision not null,
+  lng       double precision not null,
+  active    boolean not null default true
+);
+
+create table if not exists stock (
+  warehouse_id text not null references warehouses(id),
+  product_id   text not null references products(id),
+  on_hand      int  not null default 0,
+  primary key (warehouse_id, product_id)
+);
+
+-- Every stock movement. Reserved stock is not a movement: it is open orders not yet loaded.
+create table if not exists stock_ledger (
+  id            serial primary key,
+  warehouse_id  text not null references warehouses(id),
+  product_id    text not null references products(id),
+  qty_delta     int  not null,
+  on_hand_after int  not null,
+  kind          text not null check (kind in ('receipt','adjustment','damage','dispatch','return')),
+  reason        text not null default '',
+  order_id      int references orders(id),
+  at            timestamptz not null default now()
+);
+
+create table if not exists slot_templates (
+  id        text primary key,
+  start_min int  not null check (start_min between 0 and 1440),
+  end_min   int  not null check (end_min between 0 and 1440),
+  active    boolean not null default true,
+  sort      int  not null default 0,
+  check (end_min > start_min)
+);
+
+create table if not exists settings (
+  key   text primary key,
+  value jsonb not null
+);
+
+alter table drivers add column if not exists warehouse_id text references warehouses(id);
+alter table drivers add column if not exists pallets int not null default 8;
+alter table drivers add column if not exists active boolean not null default true;
+
+-- Roster exceptions: a driver is on duty for every active slot unless marked off here.
+create table if not exists driver_off (
+  day       date not null,
+  driver_id int  not null references drivers(id) on delete cascade,
+  slot_id   text not null,
+  primary key (day, driver_id, slot_id)
+);
+
+alter table orders add column if not exists slot_id text;
+alter table orders add column if not exists warehouse_id text references warehouses(id);
+alter table orders add column if not exists ef numeric(10,3) not null default 0;
+alter table orders add column if not exists service_min int not null default 15;
+alter table orders add column if not exists stop_seq int;
+alter table orders add column if not exists eta_min int;            -- planned arrival, minutes after midnight Oman time
+alter table orders add column if not exists stock_dispatched boolean not null default false;
+alter table subscriptions add column if not exists slot_id text;
+
+-- A frozen run no longer re-plans or takes bookings; its load sheet is final.
+create table if not exists plan_freeze (
+  day          date not null,
+  slot_id      text not null,
+  warehouse_id text not null,
+  frozen_at    timestamptz not null default now(),
+  primary key (day, slot_id, warehouse_id)
+);
+create index if not exists orders_plan_idx on orders(delivery_date, slot_id, warehouse_id);
