@@ -38,7 +38,7 @@ export const imageOf = (p: { id: string; bundle_of?: string | null }) => product
 export type Route =
   | { name: 'home' } | { name: 'shop' } | { name: 'orders' } | { name: 'account' }
   | { name: 'checkout' } | { name: 'subscribe' } | { name: 'login' } | { name: 'order'; id: number; fresh?: boolean }
-  | { name: 'address'; id?: number };
+  | { name: 'address'; id?: number } | { name: 'help'; orderId?: number };
 export const TABS = ['home', 'shop', 'orders', 'account'] as const;
 
 // ---------- App state ----------

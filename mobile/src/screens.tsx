@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { AddressList } from './address';
 import { api, ApiErr, Btn, Card, Chip, colors, imageOf, Row, s, Stepper, T, useApp } from './core';
-import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS, vatOf } from '../../shared/i18n';
+import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS, SUPPORT_CONTACT, SUPPORT_TOPICS, vatOf } from '../../shared/i18n';
 
 const input = { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 12, fontSize: 16, backgroundColor: '#fff', color: colors.navy } as const;
 
@@ -99,6 +99,7 @@ export function HomeScreen() {
           <Chip label={t('startSub')} on={false} onPress={() => go({ name: 'subscribe' })} />
           <Chip label={t('topUpWallet')} on={false} onPress={() => go({ name: 'account' })} />
           <Chip label={t('nav_orders')} on={false} onPress={() => go({ name: 'orders' })} />
+          <Chip label={t('help')} on={false} onPress={() => go({ name: 'help' })} />
         </Row>
         <T size={12} color={colors.muted} style={{ marginTop: 16 }}>{t('demoNote')}</T>
       </View>
@@ -414,7 +415,7 @@ function TrackMap({ progress }: { progress: number }) {
 }
 
 export function OrderScreen({ id, fresh }: { id: number; fresh?: boolean }) {
-  const { t, lang, token, refreshMe, back, rtl } = useApp();
+  const { t, lang, token, refreshMe, back, rtl, go } = useApp();
   const insets = useSafeAreaInsets();
   const [o, setO] = useState<any>(null);
   const load = () => api(`/api/orders/${id}`, { token }).then(setO).catch(() => {});
@@ -472,6 +473,7 @@ export function OrderScreen({ id, fresh }: { id: number; fresh?: boolean }) {
               <T size={12} color={colors.muted} style={{ flex: 1 }}>#{o.number}{'\n'}{t(o.payment_method)}{o.card_last4 ? ` ••${o.card_last4}` : ''} · {t(`pay_${o.payment_status}` as any)}</T>
             </Row>
           </Card>
+          <Btn kind="ghost" title={t('reportProblem')} onPress={() => go({ name: 'help', orderId: id })} />
           {(o.status === 'placed' || o.status === 'confirmed') && <Btn kind="ghost" title={t('cancelOrder')} onPress={async () => { await api(`/api/orders/${id}/cancel`, { token, body: {} }); load(); refreshMe(); }} />}
         </View>
       </ScrollView>
@@ -527,6 +529,9 @@ export function AccountScreen() {
         {ledger.slice(0, 8).map((l) => <Row key={l.id} style={{ justifyContent: 'space-between', paddingVertical: 4 }}><T size={13} color={colors.muted} style={{ flex: 1 }}>{l.number ? `${l.number} · ` : ''}{l.note}</T><T size={13}>{l.bottles_after}</T></Row>)}
       </Card>
       <Card>
+        <Row style={{ justifyContent: 'space-between' }} gap={10}><View style={{ flex: 1 }}><T w="bold">{t('helpTitle')}</T><T size={13} color={colors.muted}>{t('helpSub')}</T></View><Btn small title={t('help')} onPress={() => go({ name: 'help' })} /></Row>
+      </Card>
+      <Card>
         <T w="bold" style={{ marginBottom: 8 }}>{t('language')}</T>
         <Row><Chip label="English" on={lang === 'en'} onPress={() => setLang('en')} /><Chip label="العربية" on={lang === 'ar'} onPress={() => setLang('ar')} /></Row>
       </Card>
@@ -570,5 +575,84 @@ export function LoginScreen() {
         {!!err && <T color={colors.err} style={{ marginTop: 8 }}>{err}</T>}
       </Card>
     </Screen>
+  );
+}
+
+// ---------------- Help: chat bot ----------------
+// Guided quick replies plus typed questions, answered by the server from the customer's own data.
+// "Talk to a person" turns the chat into a help request the back office follows up.
+type Msg = { from: 'bot' | 'me'; text: string };
+export function HelpScreen({ orderId }: { orderId?: number }) {
+  const { t, lang, token, go, rtl } = useApp();
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [quick, setQuick] = useState<string[]>([]);
+  const [handover, setHandover] = useState(false);
+  const [topic, setTopic] = useState<string>('');
+  const [note, setNote] = useState('');
+  const [text, setText] = useState('');
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [err, setErr] = useState('');
+  const scroll = useRef<any>(null);
+  const ask = async (body: { intent?: string; text?: string }, mine?: string) => {
+    if (mine) setMsgs((m) => [...m, { from: 'me', text: mine }]);
+    try {
+      const r = await api('/api/help/chat', { token, body: { ...body, lang } });
+      setMsgs((m) => [...m, { from: 'bot', text: r.text }]);
+      setQuick(r.quick); setHandover(r.handover);
+    } catch { setMsgs((m) => [...m, { from: 'bot', text: errorText(lang) }]); }
+  };
+  const loadTickets = () => { if (token) api('/api/support', { token }).then(setTickets).catch(() => {}); };
+  useEffect(() => { if (token) { ask({}); loadTickets(); } }, [token, lang]);
+  useEffect(() => { scroll.current?.scrollToEnd({ animated: true }); }, [msgs, handover]);
+  if (!token) return <Screen title={t('helpTitle')}><Card><T>{t('signInToContinue')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} style={{ marginTop: 10 }} /></Card></Screen>;
+  const sendText = () => { const v = text.trim(); if (!v) return; setText(''); ask({ text: v }, v); };
+  const submit = async () => {
+    setErr('');
+    const transcript = msgs.slice(-8).map((m) => `${m.from === 'me' ? 'Customer' : 'Bot'}: ${m.text.replace(/\n/g, ' ')}`).join(' | ');
+    try {
+      const r = await api('/api/support', { token, body: { orderId: orderId ?? null, topic, note: [note.trim(), transcript].filter(Boolean).join(' || ').slice(0, 500) } });
+      setMsgs((m) => [...m, { from: 'bot', text: t('ticketCreated', { n: r.number, h: SUPPORT_CONTACT.hours }) }]);
+      setHandover(false); setTopic(''); setNote(''); setQuick(['menu']); loadTickets();
+    } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.ice }}>
+      <Header title={t('helpTitle')} />
+      <ScrollView ref={scroll} contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
+        <Card>
+          <Row style={{ justifyContent: 'space-between' }} gap={10}>
+            <View style={{ flex: 1 }}><T w="bold">{t('callUs')} · <T w="bold" style={{ writingDirection: 'ltr' }}>{SUPPORT_CONTACT.phone}</T></T><T size={12} color={colors.muted}>{SUPPORT_CONTACT.hours} · {t('demoContact')}</T></View>
+            <Btn small title={t('callUs')} onPress={() => Linking.openURL(SUPPORT_CONTACT.tel)} />
+          </Row>
+        </Card>
+        {msgs.map((m, i) => (
+          <View key={i} style={{ alignSelf: m.from === 'me' ? 'flex-end' : 'flex-start', maxWidth: '85%', marginBottom: 8 }}>
+            <View style={{ backgroundColor: m.from === 'me' ? colors.azure : colors.white, borderWidth: m.from === 'me' ? 0 : 1, borderColor: colors.line, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 14 }}>
+              <T color={m.from === 'me' ? colors.white : colors.navy}>{m.text}</T>
+            </View>
+          </View>
+        ))}
+        {!handover && quick.length > 0 && <Row style={{ flexWrap: 'wrap', marginTop: 4 }} gap={8}>{quick.map((q) => <Chip key={q} label={t(`bot_q_${q}` as any)} on={false} onPress={() => ask({ intent: q }, t(`bot_q_${q}` as any))} />)}</Row>}
+        {handover && (
+          <Card>
+            <T w="bold" style={{ marginBottom: 8 }}>{t('pickTopic')}</T>
+            <Row style={{ flexWrap: 'wrap' }} gap={8}>{SUPPORT_TOPICS.map((x) => <Chip key={x} label={t(`topic_${x}` as any)} on={topic === x} onPress={() => setTopic(x)} />)}</Row>
+            <TextInput style={[input, { marginTop: 10, textAlign: rtl ? 'right' : 'left' }]} value={note} onChangeText={setNote} placeholder={t('addNote')} accessibilityLabel={t('addNote')} multiline />
+            <Btn title={t('submitRequest')} disabled={!topic} onPress={submit} style={{ marginTop: 10 }} />
+            {!!err && <T color={colors.err}>{err}</T>}
+          </Card>
+        )}
+        {tickets.length > 0 && (
+          <Card style={{ marginTop: 12 }}>
+            <T w="bold" style={{ marginBottom: 6 }}>{t('myRequests')}</T>
+            {tickets.slice(0, 5).map((x) => <Row key={x.id} style={{ justifyContent: 'space-between', paddingVertical: 4 }}><T size={13} style={{ flex: 1 }}>{x.number} · {t(`topic_${x.topic}` as any)}{x.order_number ? ` · ${x.order_number}` : ''}</T><T size={13} w="semibold" color={x.status === 'resolved' ? colors.ok : colors.warn}>{t(`ticket_${x.status}` as any)}</T></Row>)}
+          </Card>
+        )}
+      </ScrollView>
+      <Row gap={8} style={{ padding: 12, backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.line }}>
+        <TextInput style={[input, { flex: 1, textAlign: rtl ? 'right' : 'left' }]} value={text} onChangeText={setText} placeholder={t('chatPlaceholder')} accessibilityLabel={t('chatPlaceholder')} onSubmitEditing={sendText} returnKeyType="send" />
+        <Btn small title={t('send')} onPress={sendText} disabled={!text.trim()} />
+      </Row>
+    </View>
   );
 }

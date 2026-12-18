@@ -17,7 +17,10 @@ import {
   reserveSlot, replanDay, resequence, returnStock, setFrozen, slotLabelOf, stockRows,
 } from './capacity.ts';
 
+import { detectIntent, reply, type BotData } from './helpbot.ts';
+
 const DEMO_OTP = '1234';
+const SUPPORT_TOPICS = ['late_delivery', 'missing_item', 'damaged_bottle', 'wrong_item', 'billing', 'deposit_empties', 'other'] as const; // same list as shared/i18n.ts
 const STOCK_REASONS = ['production_receipt', 'count_correction', 'damage', 'expiry', 'transfer'] as const;
 const REASON_CODES = ['not_home', 'wrong_address', 'refused', 'van_issue', 'out_of_stock', 'customer_request', 'duplicate', 'payment'] as const;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'barzman-demo';
@@ -414,6 +417,63 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       from orders o where customer_id=$1 order by o.created_at desc limit 50`, [a.customerId]);
   });
 
+  // ---------- Help: report a problem ----------
+  app.post('/api/support', async (req) => {
+    const a = await auth(req, 'customer');
+    const b = z.object({ orderId: z.number().int().nullable().default(null), topic: z.enum(SUPPORT_TOPICS), note: z.string().trim().max(500).default('') }).parse(req.body);
+    if (b.topic === 'other' && b.note.length < 5) throw new HttpError(400, 'note_required');
+    if (b.orderId && !(await one(pool, 'select 1 from orders where id=$1 and customer_id=$2', [b.orderId, a.customerId]))) throw new HttpError(404, 'order_not_found');
+    return tx(async (c) => {
+      const r = await one<{ id: number }>(c, 'insert into support_tickets (customer_id, order_id, topic, note) values ($1,$2,$3,$4) returning id',
+        [a.customerId, b.orderId, b.topic, b.note]);
+      return one(c, `update support_tickets set number = 'HLP-' || lpad(id::text, 5, '0') where id=$1 returning *`, [r!.id]);
+    });
+  });
+
+  // Help chat bot: quick replies and keyword answers, filled with the customer's own data. No AI API.
+  app.post('/api/help/chat', async (req) => {
+    const a = await auth(req, 'customer');
+    const b = z.object({ intent: z.string().max(40).optional(), text: z.string().max(300).optional(), lang: z.enum(['en', 'ar']).default('en') }).parse(req.body);
+    const intent = detectIntent(b);
+    const d: BotData = {};
+    const slotText = (label: string) => label.replace('-', ' - ');
+    if (intent === 'order_status') {
+      const o = await one(pool, `select o.number, o.status, o.delivery_date, o.slot, o.eta_min, d.van_no from orders o left join drivers d on d.id=o.driver_id
+        where o.customer_id=$1 order by (o.status in ('placed','confirmed','loaded','out_for_delivery')) desc, o.delivery_date, o.id desc limit 1`, [a.customerId]);
+      d.order = o ? { number: o.number, status: o.status, delivery_date: o.delivery_date, slot: slotText(o.slot), van_no: o.van_no,
+        eta: o.eta_min != null && ['confirmed', 'loaded', 'out_for_delivery', 'placed'].includes(o.status) ? `${String(Math.floor(o.eta_min / 60)).padStart(2, '0')}:${String(o.eta_min % 60).padStart(2, '0')}` : null } : null;
+    }
+    if (intent === 'next_slot') {
+      const addr = await one(pool, 'select id from addresses where customer_id=$1 and not archived order by is_default desc, id limit 1', [a.customerId]);
+      d.hasAddress = !!addr;
+      if (addr) {
+        const av = await availability(pool, addr.id, [{ productId: 'r189', qty: 2 }]);
+        d.nextSlot = null;
+        for (const day of av.days) {
+          const s = day.slots.find((x) => x.status === 'open' || x.status === 'few');
+          if (s) { d.nextSlot = { date: day.date, slot: slotText(s.label) }; break; }
+        }
+      }
+    }
+    if (intent === 'balances') {
+      const c = await loadCustomer(pool, a.customerId!);
+      d.balances = { walletBaisa: c.wallet_baisa, bottlesHeld: c.bottles_held, depositBaisa: c.deposit_baisa };
+    }
+    if (intent === 'delivery_fee' || intent === 'offers') {
+      const pr = await pricing(pool);
+      d.fee = { feeBaisa: pr.fee.fee_baisa, freeFromBaisa: pr.fee.free_from_baisa };
+      const bundles = await q(pool, 'select name_en, name_ar, price_baisa from products where active and bundle_of is not null order by sort');
+      d.offers = [...pr.promos.map((p) => ({ name_en: p.name_en ?? '', name_ar: p.name_ar ?? '' })), ...bundles];
+    }
+    return { intent, ...reply(intent, b.lang, d) };
+  });
+
+  app.get('/api/support', async (req) => {
+    const a = await auth(req, 'customer');
+    return q(pool, `select t.*, o.number as order_number from support_tickets t left join orders o on o.id=t.order_id
+      where t.customer_id=$1 order by t.created_at desc limit 20`, [a.customerId]);
+  });
+
   app.get('/api/orders/:id', async (req) => {
     const a = await auth(req, 'customer');
     return orderDetail(pool, Number((req.params as any).id), a.customerId!);
@@ -518,6 +578,24 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     return { token: await newSession(pool, 'admin', null) };
   });
 
+  app.get('/api/admin/support', async (req) => {
+    await auth(req, 'admin');
+    const { status } = req.query as { status?: string };
+    return q(pool, `select t.*, o.number as order_number, cu.name as customer_name, cu.phone as customer_phone, cu.code as customer_code
+      from support_tickets t join customers cu on cu.id=t.customer_id left join orders o on o.id=t.order_id
+      where ($1::text is null or t.status=$1) order by (t.status='resolved'), t.created_at desc limit 200`, [status ?? null]);
+  });
+
+  app.patch('/api/admin/support/:id', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({ status: z.enum(['open', 'in_progress', 'resolved']), resolutionNote: z.string().trim().max(500).default('') }).parse(req.body);
+    if (b.status === 'resolved' && b.resolutionNote.length < 3) throw new HttpError(400, 'note_required');
+    const r = await one(pool, `update support_tickets set status=$2, resolution_note=$3,
+      resolved_at = case when $2='resolved' then now() else null end where id=$1 returning *`, [Number((req.params as any).id), b.status, b.resolutionNote]);
+    if (!r) throw new HttpError(404, 'ticket_not_found');
+    return r;
+  });
+
   app.get('/api/admin/summary', async (req) => {
     await auth(req, 'admin');
     const today = omanToday();
@@ -527,7 +605,8 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     const customers = await one(pool, `select count(*)::int as n, coalesce(sum(bottles_held),0)::int as bottles,
       coalesce(sum(deposit_baisa),0)::int as deposit, coalesce(sum(wallet_baisa),0)::int as wallet from customers`);
     const subs = await one(pool, `select count(*)::int as n from subscriptions where status='active'`);
-    return { today, byStatus, due, customers, activeSubscriptions: subs?.n ?? 0 };
+    const help = await one(pool, `select count(*)::int as n from support_tickets where status <> 'resolved'`);
+    return { today, byStatus, due, customers, activeSubscriptions: subs?.n ?? 0, openTickets: help?.n ?? 0 };
   });
 
   app.get('/api/admin/orders', async (req) => {

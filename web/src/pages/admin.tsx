@@ -4,7 +4,7 @@ import { api, ApiErr } from '../api';
 import { useApp } from '../state';
 import { StatusBadge, Timeline } from '../components';
 import { CANCEL_REASONS, FAIL_REASONS, fmtDate, hhmm, omr, slotLabel, vatOf } from '../../../shared/i18n';
-import { Customers, Offers, Planning, Roster, Settings, Stock } from './ops';
+import { Customers, Offers, Planning, Roster, Settings, Stock, Support } from './ops';
 
 const NEXT: Record<string, string> = { placed: 'confirmed', confirmed: 'loaded', loaded: 'out_for_delivery' };
 
@@ -13,7 +13,7 @@ export function Admin() {
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('bz.admin'));
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<'orders' | 'planning' | 'stock' | 'offers' | 'roster' | 'customers' | 'settings'>('orders');
+  const [tab, setTab] = useState<'orders' | 'planning' | 'stock' | 'offers' | 'roster' | 'customers' | 'support' | 'settings'>('orders');
   const [summary, setSummary] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
   const [status, setStatus] = useState('open');
@@ -64,8 +64,8 @@ export function Admin() {
     <div className="bo">
       <aside className="bo-side">
         <img src="/img/logo-white.png" alt="Barzman" />
-        {(['orders', 'planning', 'stock', 'offers', 'roster', 'customers', 'settings'] as const).map((k) => (
-          <button key={k} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{t(`bo_${k}` as any)}</button>
+        {(['orders', 'planning', 'stock', 'offers', 'roster', 'customers', 'support', 'settings'] as const).map((k) => (
+          <button key={k} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{t(`bo_${k}` as any)}{k === 'support' && summary?.openTickets > 0 && <span className="badge-inline">{summary.openTickets}</span>}</button>
         ))}
         <div className="grow" />
         <button onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>{lang === 'en' ? 'العربية' : 'English'}</button>
@@ -157,6 +157,7 @@ export function Admin() {
         {tab === 'customers' && <Customers token={token} />}
         {tab === 'settings' && <Settings token={token} />}
         {tab === 'offers' && <Offers token={token} />}
+        {tab === 'support' && <Support token={token} />}
       </main>
     </div>
   );

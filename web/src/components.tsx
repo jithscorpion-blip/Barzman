@@ -18,6 +18,7 @@ export function Header() {
           <a href="/#how">{t('nav_how')}</a>
           {token && <NavLink to="/orders">{t('nav_orders')}</NavLink>}
           {token && <NavLink to="/account">{t('nav_account')}</NavLink>}
+          <NavLink to="/help">{t('help')}</NavLink>
         </nav>
         <div className="hdr-actions">
           <button className="pill-btn" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} aria-label="Switch language">

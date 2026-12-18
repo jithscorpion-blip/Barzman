@@ -94,6 +94,18 @@ const en = {
   slotsDaily: 'Delivery every day in {n} time slots', slot_open: 'Open', slot_few: 'Few left', slot_full: 'Full', slot_closed: 'Closed',
   slotHint: 'Full slots close automatically, and every slot closes {h} hours before it starts.', noSlots: 'No open slots in the booking window. Try fewer items or call us.',
   outOfStock: 'Out of stock', onlyLeft: 'Only {n} left',
+  help: 'Help', helpTitle: 'Help and support', helpSub: 'Chat with our assistant, or call us.', callUs: 'Call us',
+  demoContact: 'Demo number. Replaced with Barzman customer service before launch.', chatPlaceholder: 'Type your question', send: 'Send',
+  reportProblem: 'Get help with this order', myRequests: 'My help requests', ticketCreated: 'Request {n} sent. Our team will call you back ({h}).',
+  pickTopic: 'What is it about?', addNote: 'Add a note (optional)', submitRequest: 'Send to our team', you: 'You', assistant: 'Barzman assistant',
+  bot_q_menu: 'Main menu', bot_q_order_status: 'Where is my order?', bot_q_next_slot: 'Next delivery slot', bot_q_balances: 'My balances',
+  bot_q_delivery_fee: 'Delivery fee', bot_q_offers: 'Offers', bot_q_deposit_info: 'How the deposit works', bot_q_cancel_change: 'Cancel or change',
+  bot_q_talk_person: 'Talk to a person',
+  topic_late_delivery: 'Late delivery', topic_missing_item: 'Missing item', topic_damaged_bottle: 'Damaged bottle', topic_wrong_item: 'Wrong item',
+  topic_billing: 'Payment or bill', topic_deposit_empties: 'Deposit or empties', topic_other: 'Something else',
+  ticket_open: 'Open', ticket_in_progress: 'In progress', ticket_resolved: 'Resolved',
+  bo_support: 'Help requests', bo_resolve: 'Resolve', bo_startWork: 'Start', bo_resolutionNote: 'Resolution note', bo_noTickets: 'No help requests.',
+  bo_fromChat: 'Chat transcript', bo_topic: 'Topic', err_note_required: 'Please add a short note.',
   deliveryFee: 'Delivery (VAT included)', freeDelivery: 'Free', addForFreeDelivery: 'Add {a} more for free delivery',
   freeDeliveryFrom: 'Free delivery on orders from {a}', freeItem: 'Free', bundles: 'Bundles', bundleOf: '{n} bottles in one pack',
   bo_offers: 'Offers', bo_bundles: 'Bundles', bo_promotions: 'Promotions', bo_newBundle: 'New bundle', bo_newPromotion: 'New promotion',
@@ -223,6 +235,18 @@ const ar: Record<Key, string> = {
   slotsDaily: 'التوصيل يومياً في {n} فترات', slot_open: 'متاح', slot_few: 'أماكن قليلة', slot_full: 'ممتلئ', slot_closed: 'مغلق',
   slotHint: 'تُغلق الفترات الممتلئة تلقائياً، وكل فترة تُغلق قبل بدايتها بـ {h} ساعات.', noSlots: 'لا توجد فترات متاحة في نافذة الحجز. جرّب كمية أقل أو اتصل بنا.',
   outOfStock: 'نفد المخزون', onlyLeft: 'متبقٍ {n} فقط',
+  help: 'المساعدة', helpTitle: 'المساعدة والدعم', helpSub: 'تحدث مع المساعد أو اتصل بنا.', callUs: 'اتصل بنا',
+  demoContact: 'رقم تجريبي. يُستبدل برقم خدمة عملاء برزمان قبل الإطلاق.', chatPlaceholder: 'اكتب سؤالك', send: 'إرسال',
+  reportProblem: 'مساعدة بخصوص هذا الطلب', myRequests: 'طلبات المساعدة', ticketCreated: 'تم إرسال الطلب {n}. سيتصل بك فريقنا ({h}).',
+  pickTopic: 'ما الموضوع؟', addNote: 'أضف ملاحظة (اختياري)', submitRequest: 'أرسل إلى فريقنا', you: 'أنت', assistant: 'مساعد برزمان',
+  bot_q_menu: 'القائمة الرئيسية', bot_q_order_status: 'أين طلبي؟', bot_q_next_slot: 'أقرب موعد توصيل', bot_q_balances: 'أرصدتي',
+  bot_q_delivery_fee: 'رسوم التوصيل', bot_q_offers: 'العروض', bot_q_deposit_info: 'كيف يعمل التأمين', bot_q_cancel_change: 'إلغاء أو تغيير',
+  bot_q_talk_person: 'تحدث مع موظف',
+  topic_late_delivery: 'تأخر التوصيل', topic_missing_item: 'منتج ناقص', topic_damaged_bottle: 'قارورة تالفة', topic_wrong_item: 'منتج خاطئ',
+  topic_billing: 'الدفع أو الفاتورة', topic_deposit_empties: 'التأمين أو الفوارغ', topic_other: 'شيء آخر',
+  ticket_open: 'مفتوح', ticket_in_progress: 'قيد المعالجة', ticket_resolved: 'تم الحل',
+  bo_support: 'طلبات المساعدة', bo_resolve: 'إغلاق', bo_startWork: 'بدء', bo_resolutionNote: 'ملاحظة الحل', bo_noTickets: 'لا توجد طلبات مساعدة.',
+  bo_fromChat: 'نص المحادثة', bo_topic: 'الموضوع', err_note_required: 'يرجى إضافة ملاحظة قصيرة.',
   deliveryFee: 'التوصيل (شامل الضريبة)', freeDelivery: 'مجاني', addForFreeDelivery: 'أضف {a} للحصول على توصيل مجاني',
   freeDeliveryFrom: 'توصيل مجاني للطلبات من {a}', freeItem: 'مجاناً', bundles: 'العبوات', bundleOf: '{n} قوارير في عبوة واحدة',
   bo_offers: 'العروض', bo_bundles: 'العبوات', bo_promotions: 'العروض الترويجية', bo_newBundle: 'عبوة جديدة', bo_newPromotion: 'عرض جديد',
@@ -325,5 +349,11 @@ export const SLOT_STATUSES = ['open', 'few', 'full', 'closed'] as const;
 export function hhmm(min: number): string {
   return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 }
+
+/** Topics a customer can pick when reporting a problem. */
+export const SUPPORT_TOPICS = ['late_delivery', 'missing_item', 'damaged_bottle', 'wrong_item', 'billing', 'deposit_empties', 'other'] as const;
+/** Demo contact details: placeholders until Barzman gives the real customer-service line and mailbox. */
+export const SUPPORT_CONTACT = { phone: '+968 0000 0000', tel: 'tel:+96800000000', email: 'help@barzman.example', hours: '08:00-20:00' } as const;
+export const FAQ_KEYS = ['deposit', 'empties', 'slots', 'fee', 'offers', 'change', 'payment'] as const;
 
 export const CANCEL_REASONS = ['customer_request', 'duplicate', 'payment', 'out_of_stock', 'wrong_address'] as const;

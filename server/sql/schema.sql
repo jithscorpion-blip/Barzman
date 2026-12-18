@@ -291,3 +291,18 @@ alter table order_items add column if not exists promo_id int references promoti
 alter table order_items add column if not exists stock_product_id text references products(id);
 alter table order_items add column if not exists stock_qty int;
 update order_items set stock_product_id = product_id, stock_qty = qty where stock_product_id is null;
+
+-- v6: customer help requests ("report a problem"). Topic from a fixed list, note optional except for "other".
+create table if not exists support_tickets (
+  id              serial primary key,
+  number          text unique,
+  customer_id     int  not null references customers(id),
+  order_id        int  references orders(id),
+  topic           text not null,
+  note            text not null default '',
+  status          text not null default 'open' check (status in ('open','in_progress','resolved')),
+  resolution_note text not null default '',
+  created_at      timestamptz not null default now(),
+  resolved_at     timestamptz
+);
+create index if not exists support_status_idx on support_tickets(status, created_at);
