@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type TextProps, type ViewStyle } from 'react-native';
+import { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Dimensions, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps, type TextInputProps, type TextProps, type ViewStyle } from 'react-native';
 import { t as tt, type Key, type Lang } from '../../shared/i18n';
 
 // ---------- API ----------
@@ -180,3 +180,39 @@ export const s = StyleSheet.create({
   // No drop shadows (design system): floating controls get a 1px border instead.
   float: { borderWidth: 1, borderColor: colors.line },
 });
+
+// ---------- Keyboard: what the customer types always stays in view ----------
+// The app root sits in a KeyboardAvoidingView, so the screen shrinks above the keyboard. Inside a
+// KScroll, a KInput that gets focus is scrolled up until it clears the keyboard.
+const ScrollCtx = createContext<{ reveal: (el: any) => void } | null>(null);
+
+export const KScroll = forwardRef<any, ScrollViewProps>(function KScroll(props, outer) {
+  const ref = useRef<any>(null);
+  const y = useRef(0);
+  useImperativeHandle(outer, () => ref.current);
+  const reveal = useCallback((el: any) => {
+    if (!el) return;
+    const run = () => (el as any).measureInWindow?.((_x: number, top: number, _w: number, h: number) => {
+      const kb = Keyboard.metrics()?.height ?? 0;
+      const limit = Dimensions.get('window').height - kb - 24;
+      if (kb > 0 && top + h > limit) ref.current?.scrollTo({ y: y.current + (top + h - limit), animated: true });
+    });
+    // Measure once the keyboard is up (and again a moment later, after the screen has resized).
+    const sub = Keyboard.addListener('keyboardDidShow', () => { sub.remove(); setTimeout(run, 60); });
+    setTimeout(() => { sub.remove(); run(); }, 450);
+  }, []);
+  const ctx = useMemo(() => ({ reveal }), [reveal]);
+  return (
+    <ScrollCtx.Provider value={ctx}>
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" scrollEventThrottle={32} {...props} ref={ref}
+        onScroll={(e) => { y.current = e.nativeEvent.contentOffset.y; props.onScroll?.(e); }} />
+    </ScrollCtx.Provider>
+  );
+});
+
+/** TextInput that scrolls itself into view above the keyboard (inside a KScroll). */
+export function KInput(props: TextInputProps) {
+  const ctx = useContext(ScrollCtx);
+  const ref = useRef<any>(null);
+  return <TextInput placeholderTextColor={colors.muted} {...props} ref={ref} onFocus={(e) => { ctx?.reveal(ref.current); props.onFocus?.(e); }} />;
+}

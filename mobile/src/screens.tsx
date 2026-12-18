@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { AddressList } from './address';
-import { api, ApiErr, Btn, Card, Chip, colors, imageOf, Row, s, Stepper, T, useApp } from './core';
+import { api, ApiErr, Btn, Card, Chip, colors, imageOf, KInput, KScroll, Row, s, Stepper, T, useApp } from './core';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS, SUPPORT_CONTACT, SUPPORT_TOPICS, vatOf } from '../../shared/i18n';
 
 const input = { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 12, fontSize: 16, backgroundColor: '#fff', color: colors.navy } as const;
@@ -22,7 +22,7 @@ function Screen({ children, title, footer }: { children: React.ReactNode; title?
   return (
     <View style={{ flex: 1, backgroundColor: colors.ice }}>
       {title && <Header title={title} />}
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>{children}</ScrollView>
+      <KScroll contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>{children}</KScroll>
       {footer}
     </View>
   );
@@ -46,7 +46,7 @@ export function HomeScreen() {
   const hour = new Date().getHours();
   const quick = products.filter((p) => ['r189', 'p15', 'p05'].includes(p.id));
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.ice }} contentContainerStyle={{ paddingBottom: 24 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.ice }} contentContainerStyle={{ paddingBottom: 96 }}>
       <View style={{ backgroundColor: colors.azure, paddingTop: insets.top + 12, paddingHorizontal: 20, paddingBottom: 56 }}>
         <Row style={{ justifyContent: 'space-between' }}>
           <Image source={require('../assets/logo-white.png')} style={{ width: 96, height: 34 }} resizeMode="contain" accessibilityLabel="Barzman" />
@@ -123,7 +123,7 @@ export function ShopScreen() {
         </Row>
         {!!delivery?.freeFromBaisa && <T size={13} color={colors.muted} style={{ marginTop: 8 }}>{t('freeDeliveryFrom', { a: omr(delivery.freeFromBaisa, lang) })}</T>}
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
         {products.filter((p) => p.category === cat).map((p) => (
           <Card key={p.id}>
             <Row gap={12}>
@@ -173,7 +173,7 @@ function PaymentPicker({ method, setMethod, card, setCard }: { method: string; s
       {method === 'card' && (
         <View style={{ marginTop: 10 }}>
           <T size={13} w="semibold">{t('cardNumber')}</T>
-          <TextInput style={[input, { marginTop: 6 }]} value={card} onChangeText={setCard} keyboardType="number-pad" />
+          <KInput style={[input, { marginTop: 6 }]} value={card} onChangeText={setCard} keyboardType="number-pad" />
           <T size={12} color={colors.muted} style={{ marginTop: 4 }}>{t('testCardHint')}</T>
         </View>
       )}
@@ -362,7 +362,7 @@ export function OrdersScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.ice }}>
       <View style={{ backgroundColor: '#fff', paddingTop: insets.top + 12, paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 1, borderColor: colors.line }}><T head w="bold" size={26}>{t('orders')}</T></View>
-      <ScrollView contentContainerStyle={{ padding: 16 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
         {!token && <Card><T>{t('signInToContinue')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} style={{ marginTop: 8 }} /></Card>}
         {token && !list && <ActivityIndicator color={colors.azure} />}
         {list?.length === 0 && <Card><T>{t('noOrders')}</T></Card>}
@@ -425,7 +425,7 @@ export function OrderScreen({ id, fresh }: { id: number; fresh?: boolean }) {
   const at = (st: string) => o.events.find((e: any) => e.status === st);
   return (
     <View style={{ flex: 1, backgroundColor: '#fff' }}>
-      <ScrollView>
+      <ScrollView contentContainerStyle={{ paddingBottom: 80 }}>
         <View>
           {(live || o.status === 'delivered') ? <TrackMap progress={o.tracking.progress} /> : <View style={{ height: insets.top + 70, backgroundColor: colors.azure }} />}
           <Pressable accessibilityLabel="Back" onPress={back} style={[s.round, s.float, { position: 'absolute', top: insets.top + 10, start: 16, backgroundColor: '#fff', width: 48, height: 48, borderRadius: 24 }]}><T size={26}>{rtl ? '›' : '‹'}</T></Pressable>
@@ -494,7 +494,7 @@ export function AccountScreen() {
   if (!token || !me) return <View style={{ flex: 1, padding: 16, paddingTop: insets.top + 16, backgroundColor: colors.ice }}><Card><T>{t('signInToContinue')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} style={{ marginTop: 8 }} /></Card></View>;
   const sub = me.subscription;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.ice }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16 }}>
+    <KScroll style={{ flex: 1, backgroundColor: colors.ice }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, paddingBottom: 96 }}>
       <T head w="bold" size={26}>{me.name || me.phone}</T>
       <T color={colors.muted} style={{ marginBottom: 12 }}>{me.phone}</T>
       <Row gap={12} style={{ alignItems: 'stretch' }}>
@@ -519,7 +519,7 @@ export function AccountScreen() {
       <Card>
         <T w="bold" style={{ marginBottom: 8 }}>{t('topUpWallet')}</T>
         <Row>{[5, 10, 20].map((a) => <Chip key={a} label={omr(a * 1000, lang)} on={amount === a} onPress={() => setAmount(a)} />)}</Row>
-        <TextInput style={[input, { marginTop: 10 }]} value={card} onChangeText={setCard} keyboardType="number-pad" accessibilityLabel={t('cardNumber')} />
+        <KInput style={[input, { marginTop: 10 }]} value={card} onChangeText={setCard} keyboardType="number-pad" accessibilityLabel={t('cardNumber')} />
         <T size={12} color={colors.muted} style={{ marginVertical: 4 }}>{t('testCardHint')}</T>
         <Btn title={t('topUp')} onPress={async () => { setErr(''); try { await api('/api/wallet/topup', { token, body: { amountBaisa: amount * 1000, card: { number: card } } }); load(); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } }} />
         {!!err && <T color={colors.err}>{err}</T>}
@@ -536,7 +536,7 @@ export function AccountScreen() {
         <Row><Chip label="English" on={lang === 'en'} onPress={() => setLang('en')} /><Chip label="العربية" on={lang === 'ar'} onPress={() => setLang('ar')} /></Row>
       </Card>
       <Btn kind="ghost" title={t('signOut')} onPress={() => { api('/api/auth/logout', { token, body: {} }).catch(() => {}); setToken(null); }} />
-    </ScrollView>
+    </KScroll>
   );
 }
 
@@ -559,16 +559,16 @@ export function LoginScreen() {
         {!sent ? (
           <>
             <T w="semibold" size={14}>{t('phone')}</T>
-            <TextInput style={[input, { marginVertical: 8 }]} keyboardType="phone-pad" placeholder="+968 9XXX XXXX" value={phone} onChangeText={setPhone} />
+            <KInput style={[input, { marginVertical: 8 }]} keyboardType="phone-pad" placeholder="+968 9XXX XXXX" value={phone} onChangeText={setPhone} />
             <T w="semibold" size={14}>{t('yourName')}</T>
-            <TextInput style={[input, { marginVertical: 8 }]} value={nm} onChangeText={setNm} />
+            <KInput style={[input, { marginVertical: 8 }]} value={nm} onChangeText={setNm} />
             <Btn title={t('sendCode')} disabled={phone.replace(/\D/g, '').length < 8} onPress={async () => { try { const r = await api('/api/auth/otp', { body: { phone } }); setSent(r.demoCode); setPhone(r.phone); } catch { setErr(errorText(lang)); } }} />
             <Btn kind="ghost" title={`${t('demoLogin')} (Ahmed)`} onPress={() => verify('+96890000001', '1234')} style={{ marginTop: 10 }} />
           </>
         ) : (
           <>
             <T color={colors.muted}>{t('demoCode', { c: sent })}</T>
-            <TextInput style={[input, { marginVertical: 8, fontSize: 22, letterSpacing: 6 }]} keyboardType="number-pad" value={code} onChangeText={setCode} autoFocus />
+            <KInput style={[input, { marginVertical: 8, fontSize: 22, letterSpacing: 6 }]} keyboardType="number-pad" value={code} onChangeText={setCode} autoFocus />
             <Btn title={t('verify')} onPress={() => verify(phone, code)} />
           </>
         )}
@@ -618,7 +618,7 @@ export function HelpScreen({ orderId }: { orderId?: number }) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.ice }}>
       <Header title={t('helpTitle')} />
-      <ScrollView ref={scroll} contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
+      <KScroll ref={scroll} contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
         <Card>
           <Row style={{ justifyContent: 'space-between' }} gap={10}>
             <View style={{ flex: 1 }}><T w="bold">{t('callUs')} · <T w="bold" style={{ writingDirection: 'ltr' }}>{SUPPORT_CONTACT.phone}</T></T><T size={12} color={colors.muted}>{SUPPORT_CONTACT.hours} · {t('demoContact')}</T></View>
@@ -637,7 +637,7 @@ export function HelpScreen({ orderId }: { orderId?: number }) {
           <Card>
             <T w="bold" style={{ marginBottom: 8 }}>{t('pickTopic')}</T>
             <Row style={{ flexWrap: 'wrap' }} gap={8}>{SUPPORT_TOPICS.map((x) => <Chip key={x} label={t(`topic_${x}` as any)} on={topic === x} onPress={() => setTopic(x)} />)}</Row>
-            <TextInput style={[input, { marginTop: 10, textAlign: rtl ? 'right' : 'left' }]} value={note} onChangeText={setNote} placeholder={t('addNote')} accessibilityLabel={t('addNote')} multiline />
+            <KInput style={[input, { marginTop: 10, textAlign: rtl ? 'right' : 'left' }]} value={note} onChangeText={setNote} placeholder={t('addNote')} accessibilityLabel={t('addNote')} multiline />
             <Btn title={t('submitRequest')} disabled={!topic} onPress={submit} style={{ marginTop: 10 }} />
             {!!err && <T color={colors.err}>{err}</T>}
           </Card>
@@ -648,9 +648,9 @@ export function HelpScreen({ orderId }: { orderId?: number }) {
             {tickets.slice(0, 5).map((x) => <Row key={x.id} style={{ justifyContent: 'space-between', paddingVertical: 4 }}><T size={13} style={{ flex: 1 }}>{x.number} · {t(`topic_${x.topic}` as any)}{x.order_number ? ` · ${x.order_number}` : ''}</T><T size={13} w="semibold" color={x.status === 'resolved' ? colors.ok : colors.warn}>{t(`ticket_${x.status}` as any)}</T></Row>)}
           </Card>
         )}
-      </ScrollView>
+      </KScroll>
       <Row gap={8} style={{ padding: 12, backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.line }}>
-        <TextInput style={[input, { flex: 1, textAlign: rtl ? 'right' : 'left' }]} value={text} onChangeText={setText} placeholder={t('chatPlaceholder')} accessibilityLabel={t('chatPlaceholder')} onSubmitEditing={sendText} returnKeyType="send" />
+        <KInput style={[input, { flex: 1, textAlign: rtl ? 'right' : 'left' }]} value={text} onChangeText={setText} placeholder={t('chatPlaceholder')} accessibilityLabel={t('chatPlaceholder')} onSubmitEditing={sendText} returnKeyType="send" />
         <Btn small title={t('send')} onPress={sendText} disabled={!text.trim()} />
       </Row>
     </View>

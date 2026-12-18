@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { AppProvider } from './state';
-import { Footer, Header, RequireLogin } from './components';
+import { Footer, Header, HelpFab, RequireLogin } from './components';
 import { Account, Checkout, Help, Home, Login, OrderDetail, Orders, Shop, Subscribe } from './pages/customer';
 import { Admin } from './pages/admin';
 import './styles.css';
@@ -11,7 +11,7 @@ import './styles.css';
 function Site({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
-  return <><Header /><main>{children}</main><Footer /></>;
+  return <><Header /><main>{children}</main><Footer /><HelpFab /></>;
 }
 
 createRoot(document.getElementById('root')!).render(

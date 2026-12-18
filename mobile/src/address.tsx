@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
-import { api, ApiErr, Btn, Card, Chip, colors, Row, T, useApp } from './core';
+import { ActivityIndicator, Pressable, Switch, View } from 'react-native';
+import { api, ApiErr, Btn, Card, Chip, colors, KInput, KScroll, Row, T, useApp } from './core';
 import { MapPicker, type Pin } from './MapPicker';
 import { errorText } from '../../shared/i18n';
 
@@ -109,7 +109,7 @@ export function AddressScreen({ id }: { id?: number }) {
         <Pressable accessibilityLabel="Back" onPress={back} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><T size={24}>{rtl ? '›' : '‹'}</T></Pressable>
         <T head w="bold" size={22}>{existing ? t('editAddress') : t('newAddress')}</T>
       </Row>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+      <KScroll contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
         <View style={{ borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: colors.line, marginBottom: 10 }}>
           {pin ? <MapPicker value={pin} onChange={setPin} /> : <View style={{ height: 300, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mapGround }}><ActivityIndicator color={colors.azure} /><T color={colors.muted} style={{ marginTop: 8 }}>{t('locating')}</T></View>}
         </View>
@@ -127,11 +127,11 @@ export function AddressScreen({ id }: { id?: number }) {
             {presets.map((p) => <Chip key={p} label={p} on={!custom && label === p} onPress={() => { setCustom(false); setLabel(p); }} />)}
             <Chip label={t('labelOther')} on={custom} onPress={() => { setCustom(true); setLabel(''); }} />
           </Row>
-          {custom && <TextInput style={[input, { marginTop: 8 }]} value={label} onChangeText={setLabel} maxLength={30} placeholder="e.g. Majlis, Shop 2" accessibilityLabel={t('addressName')} />}
+          {custom && <KInput style={[input, { marginTop: 8 }]} value={label} onChangeText={setLabel} maxLength={30} placeholder="e.g. Majlis, Shop 2" accessibilityLabel={t('addressName')} />}
           <T w="semibold" size={14} style={{ marginTop: 12 }}>{t('flat')}</T>
-          <TextInput style={[input, { marginTop: 6 }]} value={building} onChangeText={setBuilding} placeholder="Villa 12, Way 3021 / Flat 4" />
+          <KInput style={[input, { marginTop: 6 }]} value={building} onChangeText={setBuilding} placeholder="Villa 12, Way 3021 / Flat 4" />
           <T w="semibold" size={14} style={{ marginTop: 12 }}>{t('notes')}</T>
-          <TextInput style={[input, { marginTop: 6 }]} value={notes} onChangeText={setNotes} placeholder="Blue gate, next to the mosque" />
+          <KInput style={[input, { marginTop: 6 }]} value={notes} onChangeText={setNotes} placeholder="Blue gate, next to the mosque" />
           {!existing?.is_default && (
             <Row style={{ justifyContent: 'space-between', marginTop: 12 }}>
               <T>{t('makeDefault')}</T>
@@ -141,7 +141,7 @@ export function AddressScreen({ id }: { id?: number }) {
         </Card>
         {!!err && <T color={colors.err} w="semibold" style={{ marginBottom: 8 }}>{err}</T>}
         <Btn title={t('saveAddress')} onPress={save} disabled={busy || !pin || (area && !area.covered)} />
-      </ScrollView>
+      </KScroll>
     </View>
   );
 }
