@@ -246,12 +246,19 @@ export async function planView(db: Db, d: Day) {
     where o.delivery_date=$1 and o.warehouse_id=$2 and o.status = any($3)`, [d.date, d.warehouseId, OPEN_STATUSES])).map((r) => [r.id, r]));
   const active = st.slots.filter((x) => x.active);
   const terr = new Map((await q(db, 'select * from territories')).map((x) => [x.id, { id: x.id, name_en: x.name_en, name_ar: x.name_ar }]));
+  const days = new Map((await q(db, 'select * from driver_days where day=$1', [d.date])).map((x) => [x.driver_id, x]));
+  const fresh = (at: any) => at && Date.now() - new Date(at).getTime() < 15 * 60_000;
   const runs = st.vans.map((v) => {
     const dr = st.drivers.find((x) => x.id === v.driverId)!;
     const r = buildRoute(st.depot, v, cfg);
     const zone = vanZone(v);
     return {
       driverId: dr.id, driverName: dr.name, vanNo: dr.van_no, capEf: v.capEf, ef: r.ef,
+      // Live position from the driver's phone (last 15 minutes) and the driver app's day state.
+      live: fresh(dr.last_at) ? { lat: dr.last_lat, lng: dr.last_lng, at: dr.last_at } : null,
+      loadChecked: !!days.get(dr.id)?.load_checked_at, loadMismatch: !!days.get(dr.id)?.load_mismatch,
+      started: !!days.get(dr.id)?.started_at, closed: !!days.get(dr.id)?.closed_at,
+      cashVarianceBaisa: days.get(dr.id)?.closed_at ? days.get(dr.id).cash_declared_baisa - days.get(dr.id).cash_expected_baisa : null,
       territoryId: zone || null, territoryPinned: !!dr.territory_id, territory: zone ? terr.get(zone) ?? null : null,
       mixed: v.stops.filter((x) => (x.zone ?? '') !== (zone ?? '')).length,
       departMin: r.departMin, returnMin: r.returnMin, driveMin: r.driveMin, late: r.late,

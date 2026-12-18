@@ -306,3 +306,48 @@ create table if not exists support_tickets (
   resolved_at     timestamptz
 );
 create index if not exists support_status_idx on support_tickets(status, created_at);
+
+-- v7: driver app. The driver's phone is the tracking source.
+alter table sessions drop constraint if exists sessions_role_check;
+alter table sessions add constraint sessions_role_check check (role in ('customer','admin','driver'));
+alter table sessions add column if not exists driver_id int references drivers(id) on delete cascade;
+alter table drivers add column if not exists pin text not null default '1234';     -- demo PIN
+alter table drivers add column if not exists last_lat double precision;
+alter table drivers add column if not exists last_lng double precision;
+alter table drivers add column if not exists last_speed double precision;          -- m/s from the phone
+alter table drivers add column if not exists last_at timestamptz;
+
+create table if not exists driver_positions (
+  id        bigserial primary key,
+  driver_id int not null references drivers(id) on delete cascade,
+  at        timestamptz not null default now(),
+  lat       double precision not null,
+  lng       double precision not null,
+  speed     double precision,
+  accuracy  double precision
+);
+create index if not exists driver_positions_idx on driver_positions(driver_id, at desc);
+
+-- One row per driver and working day: load check, route start, blind cash day close.
+create table if not exists driver_days (
+  day                 date not null,
+  driver_id           int  not null references drivers(id) on delete cascade,
+  load_checked_at     timestamptz,
+  load_check          jsonb,             -- [{productId, expected, counted}]
+  load_mismatch       boolean not null default false,
+  started_at          timestamptz,
+  closed_at           timestamptz,
+  cash_declared_baisa int,               -- what the driver counted (entered blind)
+  cash_expected_baisa int,               -- sum of cash recorded at the stops
+  empties_returned    int,
+  primary key (day, driver_id)
+);
+
+alter table orders add column if not exists pod_kind text not null default 'none';
+alter table orders drop constraint if exists orders_pod_chk;
+alter table orders add constraint orders_pod_chk check (pod_kind in ('none','photo','signature'));
+alter table orders add column if not exists pod_data text;                  -- small JPEG data URL or SVG signature path
+alter table orders add column if not exists cash_collected_baisa int;
+alter table orders add column if not exists partial boolean not null default false;
+alter table orders add column if not exists arrived_at timestamptz;
+alter table order_items add column if not exists delivered_qty int;

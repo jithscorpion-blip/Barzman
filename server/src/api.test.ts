@@ -330,3 +330,71 @@ test('help chat bot answers from the customer\'s own data', async () => {
   assert.match(off.text, /Buy 10 get 1 free/);
   assert.equal((await call('POST', '/api/help/chat', { intent: 'talk_person' }, token)).body.handover, true);
 });
+
+test('driver app: PIN login, load check, GPS tracking, delivered / partial / failed stops, blind cash close', async () => {
+  const admin = (await call('POST', '/api/admin/login', { password: 'barzman-demo' })).body.token;
+  const roster = (await call('GET', '/api/admin/roster', undefined, admin)).body;
+  const date = roster.days[6];
+  const demo = await call('POST', '/api/admin/demo/orders', { date, slotId: 's1', count: 8 }, admin);
+  assert.ok(demo.body.created.length >= 3, JSON.stringify(demo.body));
+  const plan = (await call('GET', `/api/admin/plan?date=${date}&warehouseId=rumais`, undefined, admin)).body;
+  const run = plan.runs.filter((r: any) => r.stops.length >= 3)[0] ?? plan.runs.sort((a: any, b: any) => b.stops.length - a.stops.length)[0];
+  assert.ok(run.stops.length >= 3, 'a van with 3 stops');
+
+  assert.equal((await call('POST', '/api/driver/login', { vanNo: run.vanNo, pin: '0000' })).status, 401);
+  const drv = (await call('POST', '/api/driver/login', { vanNo: run.vanNo.toLowerCase(), pin: '1234' })).body.token;
+  let day = (await call('GET', `/api/driver/day?date=${date}`, undefined, drv)).body;
+  assert.equal(day.stops.length, run.stops.length);
+  assert.ok(day.stops.every((s: any) => s.dueBaisa > 0)); // demo orders are cash on delivery
+  // Customers and the back office cannot use driver endpoints, and vice versa.
+  assert.equal((await call('GET', `/api/driver/day?date=${date}`, undefined, admin)).status, 401);
+
+  const counts = day.loadSheet.map((l: any) => ({ productId: l.product_id, counted: l.qty }));
+  assert.equal((await call('POST', '/api/driver/load', { date, counts }, drv)).body.error, 'plan_not_frozen');
+  await call('POST', '/api/admin/plan/freeze', { date, warehouseId: 'rumais', frozen: true }, admin);
+  assert.equal((await call('POST', '/api/driver/start', { date }, drv)).body.error, 'load_check_first');
+  day = (await call('POST', '/api/driver/load', { date, counts }, drv)).body;
+  assert.equal(day.loadChecked, true);
+  assert.ok(day.stops.every((s: any) => s.status === 'loaded'));
+  day = (await call('POST', '/api/driver/start', { date }, drv)).body;
+  assert.ok(day.stops.every((s: any) => s.status === 'out_for_delivery'));
+
+  // The phone's GPS drives the back office map and the customer's tracking.
+  assert.equal((await call('POST', '/api/driver/ping', { lat: 23.62, lng: 58.30, speed: 12 }, drv)).status, 200);
+  const live = (await call('GET', `/api/admin/plan?date=${date}&warehouseId=rumais`, undefined, admin)).body.runs.find((r: any) => r.driverId === run.driverId);
+  assert.equal(live.live.lat, 23.62);
+  const [s1, s2, s3] = day.stops;
+  const tr1 = (await call('GET', `/api/admin/orders/${s1.id}`, undefined, admin)).body.tracking;
+  const tr3 = (await call('GET', `/api/admin/orders/${s3.id}`, undefined, admin)).body.tracking;
+  assert.equal(tr1.live, true);
+  assert.equal(tr1.next, true);
+  assert.equal(tr3.stopsBefore, 2);
+  assert.ok(new Date(tr3.eta) > new Date(tr1.eta));
+
+  // Stop 1 delivered with a signature and the cash due.
+  const d1 = await call('POST', `/api/driver/stops/${s1.id}`, { outcome: 'delivered', emptiesCollected: 0, podKind: 'signature', podData: 'M10 10 L 40 40', cashCollectedBaisa: s1.dueBaisa }, drv);
+  assert.equal(d1.status, 200, JSON.stringify(d1.body));
+  // Stop 2 partial: needs a reason; one unit short goes back to stock and comes off the bill.
+  const it = s2.items.find((i: any) => !i.is_free);
+  assert.equal((await call('POST', `/api/driver/stops/${s2.id}`, { outcome: 'partial', lines: [{ itemId: it.id, deliveredQty: it.qty - 1 }] }, drv)).body.error, 'reason_required');
+  const d2 = await call('POST', `/api/driver/stops/${s2.id}`, { outcome: 'partial', reason: 'refused', lines: [{ itemId: it.id, deliveredQty: it.qty - 1 }], podKind: 'photo', podData: 'data:image/jpeg;base64,AAAA', cashCollectedBaisa: s2.dueBaisa - 1000 }, drv);
+  assert.equal(d2.status, 200, JSON.stringify(d2.body));
+  const o2 = (await call('GET', `/api/admin/orders/${s2.id}`, undefined, admin)).body;
+  assert.equal(o2.partial, true);
+  assert.equal(o2.goods_baisa, s2.dueBaisa - 1000 - o2.delivery_fee_baisa - o2.deposit_baisa);
+  // Stop 3 failed with a reason code.
+  assert.equal((await call('POST', `/api/driver/stops/${s3.id}`, { outcome: 'failed' }, drv)).body.error, 'reason_required');
+  for (const s of day.stops.slice(2)) {
+    const r = await call('POST', `/api/driver/stops/${s.id}`, { outcome: 'failed', reason: 'not_home' }, drv);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  }
+
+  // Blind cash close: the driver gets no expected total back; the back office sees the variance.
+  const close = await call('POST', '/api/driver/close', { date, cashDeclaredBaisa: s1.dueBaisa + s2.dueBaisa - 1000 - 500, emptiesReturned: 0 }, drv);
+  assert.equal(close.status, 200, JSON.stringify(close.body));
+  assert.equal(close.body.cash_expected_baisa, undefined);
+  assert.equal((await call('POST', '/api/driver/close', { date, cashDeclaredBaisa: 0, emptiesReturned: 0 }, drv)).body.error, 'day_closed');
+  const dd = (await call('GET', `/api/admin/driver-days?date=${date}`, undefined, admin)).body.find((x: any) => x.driver_id === run.driverId);
+  assert.equal(dd.cash_variance_baisa, -500);
+  await call('POST', '/api/admin/plan/freeze', { date, warehouseId: 'rumais', frozen: false }, admin);
+});
