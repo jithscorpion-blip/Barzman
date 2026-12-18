@@ -339,3 +339,12 @@ tbody tr:hover, tbody tr.on { background: var(--ice); }
 .badge-inline { display: inline-block; margin-inline-start: 8px; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--err); color: #fff; font-size: 12px; text-align: center; }
 .note-cell { max-width: 320px; }
 .help .co-sum h3 + p, .help .co-sum small + h3 { margin-block-start: 14px; }
+
+/* Floating help button (every customer page) */
+.help-fab { position: fixed; inset-inline-end: 20px; inset-block-end: 20px; z-index: 900; display: inline-flex; align-items: center; gap: 8px;
+  min-height: 52px; padding-inline: 20px; border-radius: 999px; background: var(--azure); color: #fff; font: 600 16px var(--body);
+  text-decoration: none; border: 2px solid #fff; outline: 1px solid var(--line); }
+.help-fab span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #fff; color: var(--azure); font-weight: 700; }
+.help-fab:hover { background: var(--azure-dk); }
+.help-fab:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
+@media print { .help-fab { display: none; } }

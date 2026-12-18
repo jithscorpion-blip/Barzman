@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, View } from 'react-native';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
@@ -32,6 +32,21 @@ function TabBar() {
   );
 }
 
+/** Floating help button: on every main screen, above the tab bar, so help is always one tap away. */
+function HelpFab() {
+  const { go, t, route, cart } = useApp();
+  // Sit above the shop's cart bar when it is showing.
+  const above = route.name === 'shop' && Object.keys(cart).length ? 88 : 0;
+  if (route.name === 'help' || route.name === 'login' || route.name === 'checkout' || route.name === 'subscribe' || route.name === 'address') return null;
+  const orderId = route.name === 'order' ? route.id : undefined;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={t('helpTitle')} onPress={() => go({ name: 'help', orderId })}
+      style={({ pressed }) => ({ position: 'absolute', end: 16, bottom: above + 16, minHeight: 52, paddingHorizontal: 18, borderRadius: 26, backgroundColor: colors.azure, borderWidth: 2, borderColor: colors.white, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}>
+      <Row gap={8}><T size={18} color={colors.white}>?</T><T w="semibold" color={colors.white}>{t('help')}</T></Row>
+    </Pressable>
+  );
+}
+
 function Router() {
   const { route, back, stack } = useApp();
   useEffect(() => {
@@ -56,7 +71,11 @@ function Router() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.ice, paddingTop: isTab || route.name === 'order' ? 0 : insets.top }}>
       <StatusBar style={isTab && route.name !== 'shop' && route.name !== 'orders' && route.name !== 'account' ? 'light' : 'dark'} />
-      <View style={{ flex: 1 }}>{screen}</View>
+      {/* The screen shrinks above the keyboard, so the field being typed in stays visible. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <View style={{ flex: 1 }}>{screen}</View>
+        <HelpFab />
+      </KeyboardAvoidingView>
       {isTab && <TabBar />}
     </View>
   );

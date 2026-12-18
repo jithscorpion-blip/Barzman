@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from './state';
 import { imgOf, type Product } from './api';
 import { omr, STATUS_STEPS, fmtTime } from '../../shared/i18n';
@@ -33,6 +33,19 @@ export function Header() {
         </div>
       </div>
     </header>
+  );
+}
+
+/** Floating help button: stays in the corner of every page so help is never hard to find. */
+export function HelpFab() {
+  const { t } = useApp();
+  const { pathname } = useLocation();
+  const order = pathname.match(/^\/orders\/(\d+)/)?.[1];
+  if (pathname === '/help' || pathname === '/login') return null;
+  return (
+    <Link to={order ? `/help?order=${order}` : '/help'} className="help-fab" aria-label={t('helpTitle')}>
+      <span aria-hidden="true">?</span> {t('help')}
+    </Link>
   );
 }
 
