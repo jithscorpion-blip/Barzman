@@ -193,7 +193,7 @@ export const KScroll = forwardRef<any, ScrollViewProps>(function KScroll(props, 
   const reveal = useCallback((el: any) => {
     if (!el) return;
     const run = () => (el as any).measureInWindow?.((_x: number, top: number, _w: number, h: number) => {
-      const kb = Keyboard.metrics()?.height ?? 0;
+      const kb = Keyboard.metrics?.()?.height ?? 0;
       const limit = Dimensions.get('window').height - kb - 24;
       if (kb > 0 && top + h > limit) ref.current?.scrollTo({ y: y.current + (top + h - limit), animated: true });
     });
