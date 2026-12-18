@@ -18,7 +18,7 @@ export async function getSettings(db: Db): Promise<Settings> {
   return s as Settings;
 }
 
-export const cfgOf = (s: Settings): PlanCfg => ({ roadFactor: s.roadFactor, urbanKmh: s.urbanKmh, highwayKmh: s.highwayKmh, urbanKm: s.urbanKm, maxShiftMin: s.maxShiftMin });
+export const cfgOf = (s: Settings): PlanCfg => ({ truckFactor: s.truckFactor, roadFactor: s.roadFactor, urbanKmh: s.urbanKmh, highwayKmh: s.highwayKmh, urbanKm: s.urbanKm, maxShiftMin: s.maxShiftMin });
 
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 export const slotLabelOf = (s: { start_min: number; end_min: number }) => `${hhmm(s.start_min)}-${hhmm(s.end_min)}`;

@@ -21,3 +21,6 @@ services:
         fromDatabase: { name: barzman-demo-db, property: connectionString }
       - key: ADMIN_PASSWORD
         value: barzman-demo
+      # Mapbox public token (pk.) for street map tiles and road routes. Set in the Render dashboard.
+      - key: MAPBOX_PUBLIC_TOKEN
+        sync: false

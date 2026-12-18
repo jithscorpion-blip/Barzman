@@ -219,13 +219,16 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   // ---------- Public ----------
   app.get('/api/health', async () => ({ ok: true, today: omanToday() }));
 
+  // Public Mapbox token (pk.) for map tiles and road routes in the browser; null means OpenStreetMap.
+  app.get('/api/config', async () => ({ mapboxToken: process.env.MAPBOX_PUBLIC_TOKEN?.startsWith('pk.') ? process.env.MAPBOX_PUBLIC_TOKEN : null }));
+
   app.get('/api/catalog', async (req) => {
     const { warehouse } = req.query as { warehouse?: string };
     const wh = warehouse ?? (await one(pool, 'select id from warehouses where active order by id limit 1'))?.id;
     const avail = new Map(wh ? (await stockRows(pool, wh)).map((r) => [r.product_id, r.available]) : []);
     const products = (await q(pool, 'select * from products where active order by sort'))
       .map((p) => ({ ...p, available: Math.max(0, avail.get(p.id) ?? 0) }));
-    const areas = await q(pool, 'select id, name_en, name_ar, route_code, lat, lng from areas order by name_en');
+    const areas = await q(pool, 'select id, name_en, name_ar, route_code, lat, lng from areas where active order by name_en');
     const slots = (await activeSlots(pool)).map((s) => ({ id: s.id, label: slotLabelOf(s) }));
     return { products, areas, slots };
   });
@@ -275,19 +278,19 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
 
   async function resolveArea(areaId: string | undefined, lat?: number, lng?: number) {
     if (areaId) {
-      const area = await one(pool, 'select id from areas where id=$1', [areaId]);
+      const area = await one(pool, 'select id from areas where id=$1 and active', [areaId]);
       if (!area) throw new HttpError(400, 'area_not_found');
       return areaId;
     }
     if (lat == null || lng == null) throw new HttpError(400, 'area_required');
-    const n = nearestArea(await q(pool, 'select * from areas'), { lat, lng });
+    const n = nearestArea(await q(pool, 'select * from areas where active'), { lat, lng });
     if (!n || !n.covered) throw new HttpError(400, 'outside_area');
     return n.area.id as string;
   }
 
   app.get('/api/areas/nearest', async (req) => {
     const p = z.object({ lat: z.coerce.number(), lng: z.coerce.number() }).parse(req.query);
-    const n = nearestArea(await q(pool, 'select * from areas'), p);
+    const n = nearestArea(await q(pool, 'select * from areas where active'), p);
     return n ? { area: n.area, km: Math.round(n.km * 10) / 10, covered: n.covered } : { area: null, km: null, covered: false };
   });
 
@@ -730,7 +733,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     await auth(req, 'admin');
     const b = z.object({
       baseUpp: z.number().int().min(1).max(10000), serviceMin: z.number().int().min(5).max(60), serviceMax: z.number().int().min(5).max(90),
-      roadFactor: z.number().min(1).max(2), maxShiftMin: z.number().int().min(240).max(900), urbanKmh: z.number().min(10).max(80), highwayKmh: z.number().min(30).max(120), urbanKm: z.number().min(0).max(50),
+      truckFactor: z.number().min(1).max(2), roadFactor: z.number().min(1).max(2), maxShiftMin: z.number().int().min(240).max(900), urbanKmh: z.number().min(10).max(80), highwayKmh: z.number().min(30).max(120), urbanKm: z.number().min(0).max(50),
       horizonDays: z.number().int().min(1).max(21), cutoffMin: z.number().int().min(0).max(1440), fewLeft: z.number().int().min(0).max(20),
     }).partial().parse(req.body);
     await tx(async (c) => {
@@ -815,7 +818,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   app.post('/api/admin/demo/orders', async (req) => {
     await auth(req, 'admin');
     const b = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), slotId: z.string(), count: z.number().int().min(1).max(40).default(12) }).parse(req.body);
-    const areas = (await q(pool, `select * from areas where id <> 'sohar' order by id`));
+    const areas = (await q(pool, `select * from areas where active order by id`));
     const items = [[{ productId: 'r189', qty: 2 }], [{ productId: 'd189', qty: 3 }], [{ productId: 'r189', qty: 4 }, { productId: 'p15', qty: 1 }], [{ productId: 'p05', qty: 2 }], [{ productId: 'r189', qty: 1 }]];
     const made: string[] = [];
     let stop = '';

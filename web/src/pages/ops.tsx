@@ -4,7 +4,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api, ApiErr } from '../api';
 import { useApp } from '../state';
-import { MapPicker, TILES } from '../address';
+import { MapPicker } from '../address';
+import { addBaseLayer, roadPath } from '../maps';
 import { STOCK_REASONS, errorText, fmtDate, hhmm, omr, slotLabel } from '../../../shared/i18n';
 
 type Tok = { token: string };
@@ -21,7 +22,7 @@ function PlanMap({ plan }: { plan: any }) {
   useEffect(() => {
     if (!el.current || map.current) return;
     const m = L.map(el.current).setView([23.62, 58.25], 10);
-    L.tileLayer(TILES, { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(m);
+    addBaseLayer(m);
     map.current = m;
     layer.current = L.layerGroup().addTo(m);
     return () => { m.remove(); map.current = null; };
@@ -34,9 +35,14 @@ function PlanMap({ plan }: { plan: any }) {
     const depot: [number, number] = [plan.warehouse.lat, plan.warehouse.lng];
     const pts: [number, number][] = [depot];
     L.marker(depot, { icon: L.divIcon({ className: '', html: '<div class="bz-depot">WH</div>', iconSize: [34, 34], iconAnchor: [17, 17] }), title: plan.warehouse.name_en }).addTo(g);
+    let live = true;
     plan.runs.forEach((r: any, i: number) => {
       const line: [number, number][] = [depot, ...r.stops.map((s: any) => [s.lat, s.lng] as [number, number]), depot];
-      if (r.stops.length) L.polyline(line, { className: `vline ${vanClass(i)}` }).addTo(g);
+      if (r.stops.length) {
+        // Straight dashed line first, replaced by the road route when it arrives.
+        const pl = L.polyline(line, { className: `vline pending ${vanClass(i)}` }).addTo(g);
+        roadPath(line).then((road) => { if (live && road) { pl.setLatLngs(road); pl.getElement()?.classList.remove('pending'); } });
+      }
       r.stops.forEach((s: any) => {
         pts.push([s.lat, s.lng]);
         L.marker([s.lat, s.lng], {
@@ -51,6 +57,7 @@ function PlanMap({ plan }: { plan: any }) {
     });
     m.invalidateSize();
     if (pts.length > 1) m.fitBounds(L.latLngBounds(pts).pad(0.1)); else m.setView(depot, 11);
+    return () => { live = false; };
   }, [plan]);
   return <div ref={el} className="mapbox plan-map" />;
 }
@@ -361,7 +368,7 @@ export function Settings({ token }: Tok) {
   }, [token]);
   const run = async (fn: () => Promise<void>) => { setMsg(''); setErr(''); try { await fn(); setMsg(t('bo_saved')); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } };
   const toMin = (v: string) => { const [h, m] = v.split(':').map(Number); return h * 60 + (m || 0); };
-  const keys = ['baseUpp', 'serviceMin', 'serviceMax', 'maxShiftMin', 'roadFactor', 'urbanKmh', 'highwayKmh', 'urbanKm', 'horizonDays', 'cutoffMin', 'fewLeft'];
+  const keys = ['baseUpp', 'serviceMin', 'serviceMax', 'maxShiftMin', 'truckFactor', 'roadFactor', 'urbanKmh', 'highwayKmh', 'urbanKm', 'horizonDays', 'cutoffMin', 'fewLeft'];
   return (
     <div className="bo-grid2">
       {wh && (
@@ -393,7 +400,7 @@ export function Settings({ token }: Tok) {
         {cfg && <>
           <h3>{t('bo_planningRules')}</h3>
           <div className="formgrid">{keys.map((k) => (
-            <label key={k}>{t(`set_${k}` as any)}<input type="number" step={k === 'roadFactor' ? 0.05 : 1} value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: Number(e.target.value) })} /></label>
+            <label key={k}>{t(`set_${k}` as any)}<input type="number" step={k === 'roadFactor' || k === 'truckFactor' ? 0.05 : 1} value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: Number(e.target.value) })} /></label>
           ))}</div>
           <p><button className="btn btn-sm" onClick={() => run(async () => { setCfg(await api('/api/admin/settings', { token, method: 'PUT', body: cfg })); })}>{t('save')}</button></p>
           <small className="muted">{t('bo_travelNote')}</small>

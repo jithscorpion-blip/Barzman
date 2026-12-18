@@ -113,12 +113,14 @@ test('map addresses: pin picks the area, outside pins are refused, in-use addres
 
   const office = await call('POST', '/api/me/addresses', { label: 'Office', lat: 23.6135, lng: 58.4790, building: 'Tower 2', geoText: 'Qurum' }, token);
   assert.equal(office.status, 200, JSON.stringify(office.body));
-  const home = await call('POST', '/api/me/addresses', { label: 'Home', lat: 24.3500, lng: 56.7100, makeDefault: false }, token);
+  const sohar = await call('POST', '/api/me/addresses', { label: 'Sohar', lat: 24.3500, lng: 56.7100 }, token);
+  assert.equal(sohar.body.error, 'outside_area'); // Sohar is not served
+  const home = await call('POST', '/api/me/addresses', { label: 'Home', lat: 23.6800, lng: 57.8810, makeDefault: false }, token);
   assert.equal(home.status, 200, JSON.stringify(home.body));
   let me = home.body.me;
   assert.equal(me.addresses.length, 2);
   assert.equal(me.addresses[0].label, 'Office'); // still the default
-  assert.equal(me.addresses.find((a: any) => a.label === 'Home').area_id, 'sohar');
+  assert.equal(me.addresses.find((a: any) => a.label === 'Home').area_id, 'barka');
 
   const far = await call('POST', '/api/me/addresses', { label: 'Desert', lat: 19.5, lng: 55.0 }, token);
   assert.equal(far.body.error, 'outside_area');

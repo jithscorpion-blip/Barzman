@@ -155,6 +155,9 @@ alter table addresses add column if not exists lng double precision;
 alter table addresses add column if not exists geo_text text not null default '';
 alter table addresses add column if not exists archived boolean not null default false;
 
+-- v3: areas can be switched off (kept for old orders)
+alter table areas add column if not exists active boolean not null default true;
+
 -- v3: customer master, warehouses and stock, editable slots, capacity planning
 alter table customers add column if not exists code text;
 alter table customers add column if not exists ctype text not null default 'home';

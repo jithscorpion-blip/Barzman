@@ -20,10 +20,14 @@ test('service time grows with order size between 15 and 20 minutes', () => {
   assert.equal(serviceMinutes(40), 20);
 });
 
-test('travel time: town speed first, highway speed after', () => {
+test('travel time follows the road matrix, not a straight line', () => {
   const khuwair = { lat: 23.588, lng: 58.428 };
   const t = travelMin(depot, khuwair, DEFAULT_CFG);
-  assert.ok(t > 45 && t < 75, `Rumais to Al Khuwair ${t} min`);
+  // Mapbox: Rumais to Al Khuwair 45 min by car; x1.15 for a loaded truck.
+  assert.ok(Math.abs(t - (2704.7 / 60) * 1.15) < 1, `Rumais to Al Khuwair ${t} min`);
+  // Directional: Ruwi -> Rumais is not the same as Rumais -> Ruwi.
+  const ruwi = { lat: 23.598, lng: 58.545 };
+  assert.notEqual(Math.round(travelMin(depot, ruwi, DEFAULT_CFG)), Math.round(travelMin(ruwi, depot, DEFAULT_CFG)));
   assert.ok(travelMin(depot, { lat: 23.681, lng: 58.035 }, DEFAULT_CFG) < 1);
 });
 

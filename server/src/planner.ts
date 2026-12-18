@@ -5,14 +5,20 @@
 // stop is late if the van cannot arrive before its slot ends. A booking fits a van if, after adding
 // it, no stop on that van is late and the day's load stays within the van's EF capacity.
 //
-// Demo-grade travel model: straight-line distance x road factor, town speed for the first km then
-// highway speed. Production should swap travelMin() for a road-network matrix (self-hosted OSRM on
-// Oman OpenStreetMap data, or a paid matrix API) and the sequencing for a solver (VROOM / OR-Tools).
+// Travel time: real road-network driving times between 25 anchor points (Mapbox Matrix, see
+// roadmatrix.ts), times a truck factor, plus a short local leg from each stop to its anchor. Stops
+// within 2 km of each other, or sharing an anchor, use the local estimate only. A stop far from every
+// anchor falls back to a straight-line estimate. Next step for production: a per-address road matrix
+// (live Mapbox Matrix with a cache, or self-hosted OSRM) and a solver (VROOM / OR-Tools).
 import { distanceKm } from './logic.ts';
+import { ANCHORS, MINUTES } from './roadmatrix.ts';
 
 export type Pt = { lat: number; lng: number };
-/** Road km = straight km x roadFactor. The first urbanKm run at urbanKmh, the rest at highwayKmh. */
-export type PlanCfg = { roadFactor: number; urbanKmh: number; highwayKmh: number; urbanKm: number; maxShiftMin?: number };
+/**
+ * truckFactor: road-matrix minutes x this (a loaded truck is slower than a car).
+ * Local legs and the fallback: straight km x roadFactor; the first urbanKm at urbanKmh, the rest at highwayKmh.
+ */
+export type PlanCfg = { truckFactor: number; roadFactor: number; urbanKmh: number; highwayKmh: number; urbanKm: number; maxShiftMin?: number };
 /** winStart / winEnd: the booked slot, in minutes after midnight. */
 export type Stop = Pt & { id: number; serviceMin: number; ef: number; winStart: number; winEnd: number };
 export type Van = { driverId: number; capEf: number; stops: Stop[] };
@@ -28,12 +34,41 @@ export type Route = {
   late: number; // stops that cannot be reached inside their slot
 };
 
-export const DEFAULT_CFG: PlanCfg = { roadFactor: 1.35, urbanKmh: 30, highwayKmh: 80, urbanKm: 10, maxShiftMin: 600 };
+export const DEFAULT_CFG: PlanCfg = { truckFactor: 1.15, roadFactor: 1.35, urbanKmh: 30, highwayKmh: 80, urbanKm: 10, maxShiftMin: 600 };
 
-export function travelMin(a: Pt, b: Pt, cfg: PlanCfg): number {
+/** Straight-line estimate: used for short local legs and as a fallback outside the anchor network. */
+export function lineMin(a: Pt, b: Pt, cfg: PlanCfg): number {
   const road = distanceKm(a, b) * cfg.roadFactor;
   const urban = Math.min(road, cfg.urbanKm);
   return (urban / cfg.urbanKmh + (road - urban) / cfg.highwayKmh) * 60;
+}
+
+/** Beyond this distance from every anchor, a point is outside the road matrix. */
+export const ANCHOR_REACH_KM = 8;
+const LOCAL_KM = 2;
+
+function nearAnchors(p: Pt, n = 2) {
+  return ANCHORS.map((a, i) => ({ i, km: distanceKm(p, a) })).sort((x, y) => x.km - y.km).slice(0, n);
+}
+
+export function travelMin(a: Pt, b: Pt, cfg: PlanCfg): number {
+  const direct = distanceKm(a, b);
+  if (direct < 1e-6) return 0;
+  if (direct < LOCAL_KM) return lineMin(a, b, cfg);
+  const A = nearAnchors(a);
+  const B = nearAnchors(b);
+  if (A[0].km > ANCHOR_REACH_KM || B[0].km > ANCHOR_REACH_KM) return lineMin(a, b, cfg);
+  if (A[0].i === B[0].i) return lineMin(a, b, cfg);
+  // Best of the two nearest anchors at each end, so a stop between anchors is not sent backwards.
+  let best = Infinity;
+  for (const x of A) {
+    for (const y of B) {
+      if (x.i === y.i) continue;
+      const t = lineMin(a, ANCHORS[x.i], cfg) + MINUTES[x.i][y.i] * cfg.truckFactor + lineMin(ANCHORS[y.i], b, cfg);
+      if (t < best) best = t;
+    }
+  }
+  return Number.isFinite(best) ? best : lineMin(a, b, cfg);
 }
 
 /** Service time at the door: base minutes, plus one minute per 4 extra units, capped. */

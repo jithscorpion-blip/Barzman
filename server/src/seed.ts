@@ -17,7 +17,6 @@ export const areas = [
   { id: 'seeb', lat: 23.67, lng: 58.19, en: 'Seeb', ar: 'السيب', route: 'MCT-03', days: [2, 5], slots: ['09:00-12:00', '16:00-19:00'] },
   { id: 'ruwi', lat: 23.598, lng: 58.545, en: 'Ruwi', ar: 'روي', route: 'MCT-04', days: [0, 2, 4], slots: ['08:00-11:00', '15:00-18:00'] },
   { id: 'barka', lat: 23.68, lng: 57.88, en: 'Barka', ar: 'بركاء', route: 'BAT-01', days: [1, 5], slots: ['09:00-13:00'] },
-  { id: 'sohar', lat: 24.347, lng: 56.709, en: 'Sohar', ar: 'صحار', route: 'SOH-01', days: [0, 3], slots: ['09:00-13:00', '16:00-19:00'] },
 ];
 
 export const products = [
@@ -69,7 +68,8 @@ export const SLOTS = [
 export const DEFAULT_SETTINGS: Record<string, number> = {
   baseUpp: 165, // EF base: units of the base product per pallet
   serviceMin: 15, serviceMax: 20,
-  roadFactor: 1.35, urbanKmh: 30, highwayKmh: 80, urbanKm: 10,
+  truckFactor: 1.15, // road-matrix minutes x this for a loaded truck
+  roadFactor: 1.35, urbanKmh: 30, highwayKmh: 80, urbanKm: 10, // local legs and fallback
   maxShiftMin: 600, // driver's day, warehouse to warehouse
   horizonDays: 7, cutoffMin: 120, fewLeft: 3,
 };
@@ -140,6 +140,8 @@ export async function seed(reset = false) {
       for (const d of drivers) await c.query('update drivers set van_no=$1 where route_code=$2', [d.van, d.route]);
     }
     await c.query('update drivers set warehouse_id=$1 where warehouse_id is null', [WAREHOUSE.id]);
+    // Service area is Barka to Muscat only. Areas no longer served stay for old orders but are inactive.
+    await c.query('update areas set active = (id = any($1))', [areas.map((a) => a.id)]);
     const demo = await q(c, 'select id from customers where phone=$1', [DEMO_PHONE]);
     if (!demo.length) {
       const [cu] = await q(c,

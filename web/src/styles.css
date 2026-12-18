@@ -316,3 +316,4 @@ tbody tr:hover, tbody tr.on { background: var(--ice); }
 .van-4 { --van: var(--azure-dk); stroke: var(--azure-dk); } .van-5 { --van: var(--muted); stroke: var(--muted); }
 .vline.unassigned { stroke: var(--err); stroke-dasharray: 6 6; }
 .roster td:first-child { white-space: nowrap; }
+.vline.pending { stroke-dasharray: 2 8; stroke-opacity: .5; }
