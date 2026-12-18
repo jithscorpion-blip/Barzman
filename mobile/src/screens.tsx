@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { AddressList } from './address';
 import { api, ApiErr, Btn, Card, Chip, colors, imageOf, KInput, KScroll, Row, s, Stepper, T, useApp } from './core';
+import { LiveMap } from './LiveMap';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS, SUPPORT_CONTACT, SUPPORT_TOPICS, vatOf } from '../../shared/i18n';
 
 const input = { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 12, fontSize: 16, backgroundColor: '#fff', color: colors.navy } as const;
@@ -422,23 +423,28 @@ export function OrderScreen({ id, fresh }: { id: number; fresh?: boolean }) {
   useEffect(() => { load(); const h = setInterval(load, 8000); return () => clearInterval(h); }, [id]);
   if (!o) return <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={colors.azure} /></View>;
   const live = o.status === 'out_for_delivery';
+  const gps = live && o.tracking.live && o.tracking.van && o.tracking.dest;
   const at = (st: string) => o.events.find((e: any) => e.status === st);
   return (
     <View style={{ flex: 1, backgroundColor: '#fff' }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 80 }}>
         <View>
-          {(live || o.status === 'delivered') ? <TrackMap progress={o.tracking.progress} /> : <View style={{ height: insets.top + 70, backgroundColor: colors.azure }} />}
+          {/* Live: the van's GPS from the driver app. Otherwise a simulated progress line, labelled as demo. */}
+          {gps ? <LiveMap van={o.tracking.van} dest={o.tracking.dest} />
+            : (live || o.status === 'delivered') ? <TrackMap progress={o.tracking.progress} /> : <View style={{ height: insets.top + 70, backgroundColor: colors.azure }} />}
           <Pressable accessibilityLabel="Back" onPress={back} style={[s.round, s.float, { position: 'absolute', top: insets.top + 10, start: 16, backgroundColor: '#fff', width: 48, height: 48, borderRadius: 24 }]}><T size={26}>{rtl ? '›' : '‹'}</T></Pressable>
         </View>
         <View style={{ padding: 20, marginTop: -20, backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
           {fresh && <T color={colors.ok} w="semibold" style={{ marginBottom: 8 }}>✓ {t('orderPlaced')}</T>}
           <Row style={{ justifyContent: 'space-between' }}>
-            {live && o.tracking.stopsBefore != null ? <T w="semibold" color={colors.azure}>{t('onTheWay', { n: o.tracking.stopsBefore })}</T> : <StatusPill s={o.status} />}
+            {gps ? <T w="semibold" color={colors.azure}>{o.tracking.next ? t('trk_next') : t('trk_stopsBefore', { n: o.tracking.stopsBefore })}</T>
+              : live && o.tracking.stopsBefore != null ? <T w="semibold" color={colors.azure}>{t('onTheWay', { n: o.tracking.stopsBefore })}</T> : <StatusPill s={o.status} />}
             <T size={13} color={colors.muted}>#{o.number}</T>
           </Row>
           <T head w="bold" size={28} style={{ marginVertical: 6 }}>
-            {live && o.tracking.eta ? t('arriving', { t: fmtTime(lang, o.tracking.eta) }) : `${fmtDate(lang, o.delivery_date)} · ${slotLabel(o.slot)}`}
+            {gps ? t('trk_etaLive', { t: fmtTime(lang, o.tracking.eta) }) : live && o.tracking.eta ? t('arriving', { t: fmtTime(lang, o.tracking.eta) }) : `${fmtDate(lang, o.delivery_date)} · ${slotLabel(o.slot)}`}
           </T>
+          {live && !gps && <T size={12} color={colors.muted}>{t('trk_simulated')}</T>}
           {o.driver_name && (
             <Card style={{ marginTop: 6 }}>
               <Row gap={12}>

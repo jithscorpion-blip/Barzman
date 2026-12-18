@@ -232,7 +232,7 @@ async function liveTracking(db: Db, o: any) {
   return {
     ...sim, live: true, simulated: false, stopsBefore: before, next: before === 0,
     eta: new Date(Date.now() + Math.round(min) * 60_000).toISOString(),
-    van: { lat: d.last_lat, lng: d.last_lng, at: d.last_at }, dest: { lat: o.lat, lng: o.lng },
+    van: { lat: d.last_lat, lng: d.last_lng, at: d.last_at }, dest: (({ lat, lng }) => ({ lat, lng }))(ahead.find((s) => s.id === o.id) ?? o),
   };
 }
 
@@ -1059,13 +1059,19 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       const due = m.payment_method === 'cod' && m.payment_status !== 'paid' ? m.total_baisa : 0;
       return { ...x, ...m, dueBaisa: due, items: items.filter((i) => i.order_id === x.id) };
     });
+    // Finished stops leave the live run; the driver still sees them, last first.
+    const done = await q(pool, `select o.id, o.number, o.status, o.partial, o.stop_seq as seq, o.pod_kind, o.cash_collected_baisa, o.empties_collected,
+        cu.name as customer_name, ar.name_en as area_en, ar.name_ar as area_ar,
+        (select e.note from order_events e where e.order_id=o.id order by e.id desc limit 1) as last_note
+      from orders o join customers cu on cu.id=o.customer_id join addresses a on a.id=o.address_id join areas ar on ar.id=a.area_id
+      where o.driver_id=$1 and o.delivery_date=$2 and o.status in ('delivered','failed') order by (select max(e.id) from order_events e where e.order_id=o.id) desc nulls last`, [driverId, date]);
     const day = await one(pool, 'select * from driver_days where day=$1 and driver_id=$2', [date, driverId]);
     const territory = run?.territory ?? (d.territory_id ? { id: d.territory_id, name_en: d.territory_en, name_ar: d.territory_ar } : null);
     return {
       date, frozen: plan.frozen, warehouse: plan.warehouse,
       driver: { id: d.id, name: d.name, vanNo: d.van_no, pallets: d.pallets },
       territory, run: run ? { departMin: run.departMin, returnMin: run.returnMin, driveMin: run.driveMin, ef: run.ef, capEf: run.capEf } : null,
-      stops, loadSheet: plan.loadSheet.filter((l: any) => l.driver_id === driverId),
+      stops, done, loadSheet: plan.loadSheet.filter((l: any) => l.driver_id === driverId),
       loadChecked: !!day?.load_checked_at, started: !!day?.started_at, closed: !!day?.closed_at,
       mapboxToken: process.env.MAPBOX_PUBLIC_TOKEN?.startsWith('pk.') ? process.env.MAPBOX_PUBLIC_TOKEN : null,
     };

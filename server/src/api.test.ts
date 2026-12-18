@@ -379,6 +379,9 @@ test('driver app: PIN login, load check, GPS tracking, delivered / partial / fai
   assert.equal((await call('POST', `/api/driver/stops/${s2.id}`, { outcome: 'partial', lines: [{ itemId: it.id, deliveredQty: it.qty - 1 }] }, drv)).body.error, 'reason_required');
   const d2 = await call('POST', `/api/driver/stops/${s2.id}`, { outcome: 'partial', reason: 'refused', lines: [{ itemId: it.id, deliveredQty: it.qty - 1 }], podKind: 'photo', podData: 'data:image/jpeg;base64,AAAA', cashCollectedBaisa: s2.dueBaisa - 1000 }, drv);
   assert.equal(d2.status, 200, JSON.stringify(d2.body));
+  // Finished stops leave the run but stay on the driver's done list.
+  assert.deepEqual(d2.body.done.map((x: any) => x.id).sort(), [s1.id, s2.id].sort());
+  assert.ok(!d2.body.stops.some((x: any) => x.id === s1.id));
   const o2 = (await call('GET', `/api/admin/orders/${s2.id}`, undefined, admin)).body;
   assert.equal(o2.partial, true);
   assert.equal(o2.goods_baisa, s2.dueBaisa - 1000 - o2.delivery_fee_baisa - o2.deposit_baisa);

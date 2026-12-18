@@ -19,6 +19,7 @@ function PlanMap({ plan }: { plan: any }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
+  const fitKey = useRef('');
   useEffect(() => {
     if (!el.current || map.current) return;
     const m = L.map(el.current).setView([23.62, 58.25], 10);
@@ -51,12 +52,25 @@ function PlanMap({ plan }: { plan: any }) {
         }).bindTooltip(`${r.vanNo} #${s.seq} · ${s.number}<br>${s.customer_name || ''} · ${s.area_en}<br>ETA ${hhmm(s.etaMin)} · EF ${s.ef}`).addTo(g);
       });
     });
+    // Live van position from the driver app's GPS (last 15 minutes).
+    plan.runs.forEach((r: any, i: number) => {
+      if (!r.live) return;
+      L.marker([r.live.lat, r.live.lng], {
+        icon: L.divIcon({ className: '', html: `<div class="bz-van ${vanClass(i)}">${r.vanNo}</div>`, iconSize: [64, 26], iconAnchor: [32, 13] }),
+        zIndexOffset: 1000, title: `${r.vanNo} · live`,
+      }).bindTooltip(`${r.vanNo} · ${r.driverName}<br>GPS ${new Date(r.live.at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Muscat', hour: '2-digit', minute: '2-digit' })}`).addTo(g);
+    });
     plan.unassigned.forEach((s: any) => {
       pts.push([s.lat, s.lng]);
       L.circleMarker([s.lat, s.lng], { radius: 9, className: 'vline unassigned' }).bindTooltip(`${s.number} · not on a van`).addTo(g);
     });
     m.invalidateSize();
-    if (pts.length > 1) m.fitBounds(L.latLngBounds(pts).pad(0.1)); else m.setView(depot, 11);
+    // Re-fit only when the day or warehouse changes, not on every live refresh.
+    const key = `${plan.date}|${plan.warehouse.id}|${pts.length}`;
+    if (fitKey.current !== key) {
+      fitKey.current = key;
+      if (pts.length > 1) m.fitBounds(L.latLngBounds(pts).pad(0.1)); else m.setView(depot, 11);
+    }
     return () => { live = false; };
   }, [plan]);
   return <div ref={el} className="mapbox plan-map" />;
@@ -81,6 +95,13 @@ export function Planning({ token }: Tok) {
     catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
   };
   useEffect(() => { load(); }, [date, wh]);
+  // While any van is on route, refresh every 20 s so live positions and delivered stops move.
+  const onRoute = !!plan?.runs.some((r: any) => r.started && !r.closed);
+  useEffect(() => {
+    if (!onRoute) return;
+    const h = setInterval(() => { api(`/api/admin/plan?${new URLSearchParams({ date, warehouseId: wh })}`, { token }).then(setPlan).catch(() => {}); }, 20_000);
+    return () => clearInterval(h);
+  }, [onRoute, date, wh, token]);
   const act = async (path: string, body: object) => {
     setBusy(true); setErr('');
     try { setPlan(await api(path, { token, body })); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } finally { setBusy(false); }
@@ -127,6 +148,15 @@ export function Planning({ token }: Tok) {
               <div key={r.driverId} className={`run ${vanClass(i)}`}>
                 <h4><span className="seq">{i + 1}</span>{r.vanNo} · {r.driverName}{r.late > 0 && <span className="over-pill">{t('bo_late', { n: r.late })}</span>}{r.overEf > 0 && <span className="over-pill">{t('bo_over', { n: `EF ${r.overEf}` })}</span>}{r.overShift > 0 && <span className="over-pill">{t('bo_over', { n: t('bo_minutes', { n: r.overShift }) })}</span>}</h4>
                 <small className="muted">{t('bo_stops')} {r.stops.length}{r.stops.length > 0 && <> · {t('bo_depart')} {hhmm(r.departMin)} · {t('bo_back')} {hhmm(r.returnMin)} · {t('bo_drive', { n: r.driveMin })}</>}</small>
+                {(r.live || r.loadChecked || r.closed) && (
+                  <div className="row day-pills">
+                    {r.live && <span className="sbadge live-pill">● {t('bo_liveVan')}</span>}
+                    {r.loadChecked && <span className={r.loadMismatch ? 'over-pill' : 'sbadge'}>{r.loadMismatch ? t('bo_loadMismatch') : t('bo_loadChecked')}</span>}
+                    {r.started && !r.closed && <span className="sbadge">{t('bo_onRoute')}</span>}
+                    {r.closed && <span className="sbadge">{t('bo_dayClosed')}</span>}
+                    {r.cashVarianceBaisa != null && <span className={r.cashVarianceBaisa === 0 ? 'sbadge' : 'over-pill'}>{t('bo_cashVar', { v: (r.cashVarianceBaisa > 0 ? '+' : '') + omr(r.cashVarianceBaisa, lang) })}</span>}
+                  </div>
+                )}
                 <br /><small className="muted">{t('bo_territory')}: {r.territory ? (lang === 'ar' ? r.territory.name_ar : r.territory.name_en) : t('bo_territoryNone')}{r.territoryPinned && ` · ${t('bo_territoryPinned')}`}</small>{r.mixed > 0 && <span className="over-pill">{t('bo_mixed', { n: r.mixed })}</span>}
                 {r.offSlots.length > 0 && <><br /><small className="muted">{t('bo_offDuty')}: {r.offSlots.map(slotLabel).join(', ')}</small></>}
                 {r.stops.length > 0 && <div className={r.overShift > 0 ? 'meter over' : 'meter'}><i style={{ width: `${Math.min(100, (100 * (r.returnMin - r.departMin)) / r.maxShiftMin)}%` }} /></div>}
