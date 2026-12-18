@@ -1,26 +1,26 @@
 // Live tracking map: the van's GPS position from the driver app and the delivery pin.
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
 import { colors, T } from './core';
-import { nativeMapOk } from './MapPicker';
+import { Maps } from './MapPicker';
 import { TileMap } from './TileMap';
 
 type P = { lat: number; lng: number };
 
 export function LiveMap({ van, dest, height = 280 }: { van: P; dest: P; height?: number }) {
-  const ref = useRef<MapView>(null);
+  const ref = useRef<any>(null);
   useEffect(() => {
-    if (!nativeMapOk) return;
+    if (!Maps) return;
     ref.current?.fitToCoordinates([{ latitude: van.lat, longitude: van.lng }, { latitude: dest.lat, longitude: dest.lng }], { edgePadding: { top: 80, bottom: 60, left: 60, right: 60 }, animated: true });
   }, [van.lat, van.lng]);
-  if (!nativeMapOk) {
+  if (!Maps) {
     // Zoom so both the van and the door fit.
     const span = Math.max(Math.abs(van.lat - dest.lat), Math.abs(van.lng - dest.lng), 0.002);
     const zoom = Math.max(10, Math.min(16, Math.floor(Math.log2(360 / span)) - 2));
     return <TileMap center={{ lat: (van.lat + dest.lat) / 2, lng: (van.lng + dest.lng) / 2 }} zoom={zoom} height={height}
       marks={[{ at: dest, color: colors.azure }, { at: van, color: colors.navy }]} />;
   }
+  const { default: MapView, Marker, Polyline } = Maps;
   return (
     <MapView ref={ref} style={{ width: '100%', height }}
       initialRegion={{ latitude: (van.lat + dest.lat) / 2, longitude: (van.lng + dest.lng) / 2, latitudeDelta: Math.max(0.02, Math.abs(van.lat - dest.lat) * 2), longitudeDelta: Math.max(0.02, Math.abs(van.lng - dest.lng) * 2) }}>
