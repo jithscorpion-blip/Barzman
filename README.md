@@ -18,6 +18,7 @@ Built for the presentation to Barzman management. **Dummy data and test payments
 - **Ordering**: cart, quote (water + deposit), pay by wallet, test card or cash on delivery.
 - **Subscriptions**: product, bottles per delivery, weekly / every 2 weeks / monthly, route day and slot. The first delivery is booked immediately; the back office generates the following ones. Pause, resume, cancel.
 - **Order tracking**: placed → confirmed → loaded on van → out for delivery → delivered, with driver, van, ETA, stops before you and a stylised route map (no map API key needed; real GPS comes with the driver app in a later stage).
+- **Address book with map pin**: customers save several addresses (Home, Office or a custom name). Each one is pinned on a map from live GPS ("Use my current location"); the pin can be dragged or moved by tapping. The pin picks the delivery area and route automatically and refuses pins outside the delivery areas. Pick or add an address right inside checkout and subscription. Website: OpenStreetMap + Leaflet, reverse geocoding by Nominatim (free, fine for demo traffic; move to a paid tile/geocoding plan for production). App: native Apple Maps / Google Maps through Expo Go, GPS through expo-location. Back office shows an "Open in Maps" link for the driver.
 - **Wallet**: test-card top-ups and a ledger. **Bottle history**: every swap and deposit change.
 - **Back office** (`/admin`): KPIs, order queue with filters, move orders through the statuses, record empties collected, cancel with refund, mark failed, customer list, generate subscription orders.
 - **Arabic and English** everywhere, right-to-left layout in Arabic. Fonts: Space Grotesk + Inter (Latin), IBM Plex Sans Arabic (Arabic).
@@ -77,4 +78,6 @@ npm run typecheck
 - Van position is simulated from the "out for delivery" time (40 min drive). The driver app will send real GPS.
 - No NetSuite sync. Orders, customers, deposits and wallet are designed to map to sales orders, customers and deposit/prepayment accounts later.
 - Back office has one shared password and no user roles.
+- Area matching uses the nearest area centre within 15 km, not drawn route polygons.
+- A standalone Android build (outside Expo Go) needs a Google Maps API key in `app.json`.
 - The mobile app uses a small built-in navigator instead of Expo Router, to keep the demo dependency-light.

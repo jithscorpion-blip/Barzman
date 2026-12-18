@@ -146,3 +146,27 @@ export function canMove(from: Status, to: Status): boolean {
 export function fmtOmr(baisa: number): string {
   return `OMR ${(baisa / 1000).toFixed(3)}`;
 }
+
+/** Great-circle distance in km. */
+export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Areas within this distance of their centre count as covered by that route. */
+export const COVERAGE_KM = 15;
+
+/** Nearest delivery area to a pin. Demo approximation: area centres, not drawn route polygons. */
+export function nearestArea<T extends { lat: number | null; lng: number | null }>(areas: T[], point: { lat: number; lng: number }) {
+  let best: { area: T; km: number } | null = null;
+  for (const a of areas) {
+    if (a.lat == null || a.lng == null) continue;
+    const km = distanceKm(point, { lat: a.lat, lng: a.lng });
+    if (!best || km < best.km) best = { area: a, km };
+  }
+  return best ? { ...best, covered: best.km <= COVERAGE_KM } : null;
+}

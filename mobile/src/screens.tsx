@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
+import { AddressList } from './address';
 import { api, ApiErr, Btn, Card, Chip, colors, productImages, Row, s, Stepper, T, useApp } from './core';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS } from '../../shared/i18n';
 
@@ -174,7 +175,8 @@ function PaymentPicker({ method, setMethod, card, setCard }: { method: string; s
 
 export function CheckoutScreen() {
   const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe, go } = useApp();
-  const addr = me?.addresses?.[0];
+  const [addrId, setAddrId] = useState<number | null>(null);
+  const addr = me?.addresses?.find((a: any) => a.id === addrId) ?? me?.addresses?.[0];
   const [slots, setSlots] = useState<{ dates: string[]; slots: string[] } | null>(null);
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
@@ -206,18 +208,16 @@ export function CheckoutScreen() {
           return p && <Row key={p.id} gap={10} style={{ paddingVertical: 6 }}><Image source={productImages[p.id]} style={{ width: 48, height: 48, borderRadius: 10 }} /><View style={{ flex: 1 }}><T w="semibold">{name(p)}</T><T size={13} color={colors.muted}>{omr(p.price_baisa, lang)}</T></View><Stepper qty={qty} onChange={(q) => setQty(p.id, q)} /></Row>;
         })}
       </Card>
-      {addr ? (
-        <Card>
-          <T w="bold">{t('deliveryAddress')}</T>
-          <T color={colors.muted}>{addr.label} · {name({ name_en: addr.area_en, name_ar: addr.area_ar })} · {addr.building}</T>
-          {slots && <>
-            <T w="bold" style={{ marginTop: 12, marginBottom: 6 }}>{t('deliveryDay')} · {addr.route_code}</T>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}><Row>{slots.dates.map((d) => <Chip key={d} label={fmtDate(lang, d)} on={date === d} onPress={() => setDate(d)} />)}</Row></ScrollView>
-            <T w="bold" style={{ marginTop: 12, marginBottom: 6 }}>{t('timeSlot')}</T>
-            <Row>{slots.slots.map((x) => <Chip key={x} label={slotLabel(x)} on={slot === x} onPress={() => setSlot(x)} />)}</Row>
-          </>}
-        </Card>
-      ) : <AddressCard />}
+      <Card>
+        <T w="bold" style={{ marginBottom: 8 }}>{t('deliveryAddress')}</T>
+        <AddressList selectedId={addr?.id} onSelect={setAddrId} />
+        {addr && slots && <>
+          <T w="bold" style={{ marginTop: 12, marginBottom: 6 }}>{t('deliveryDay')} · {addr.route_code}</T>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}><Row>{slots.dates.map((d) => <Chip key={d} label={fmtDate(lang, d)} on={date === d} onPress={() => setDate(d)} />)}</Row></ScrollView>
+          <T w="bold" style={{ marginTop: 12, marginBottom: 6 }}>{t('timeSlot')}</T>
+          <Row>{slots.slots.map((x) => <Chip key={x} label={slotLabel(x)} on={slot === x} onPress={() => setSlot(x)} />)}</Row>
+        </>}
+      </Card>
       <PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} />
       {quote && (
         <Card>
@@ -232,24 +232,11 @@ export function CheckoutScreen() {
   );
 }
 
-function AddressCard() {
-  const { t, token, areas, name, refreshMe } = useApp();
-  const [areaId, setAreaId] = useState('khuwair');
-  const [building, setBuilding] = useState('');
-  return (
-    <Card>
-      <T w="bold" style={{ marginBottom: 8 }}>{t('addAddress')}</T>
-      <Row style={{ flexWrap: 'wrap' }}>{areas.map((a) => <Chip key={a.id} label={name(a)} on={areaId === a.id} onPress={() => setAreaId(a.id)} />)}</Row>
-      <TextInput style={[input, { marginVertical: 10 }]} placeholder={t('building')} value={building} onChangeText={setBuilding} />
-      <Btn title={t('save')} onPress={async () => { await api('/api/me/addresses', { token, body: { label: 'Home', areaId, building } }); refreshMe(); }} />
-    </Card>
-  );
-}
-
 // ---------------- Subscription ----------------
 export function SubscribeScreen() {
   const { t, lang, token, me, products, name, refreshMe, go } = useApp();
-  const addr = me?.addresses?.[0];
+  const [addrId, setAddrId] = useState<number | null>(null);
+  const addr = me?.addresses?.find((a: any) => a.id === addrId) ?? me?.addresses?.[0];
   const [productId, setProductId] = useState('r189');
   const [qty, setQty] = useState(4);
   const [freq, setFreq] = useState<'weekly' | 'biweekly' | 'monthly'>('weekly');
@@ -281,13 +268,14 @@ export function SubscribeScreen() {
         {p?.kind === 'returnable' && <T size={13} color={colors.muted}>{t('swapEach', { n: qty })}</T>}
       </Card>
       <Card><T color={colors.muted} style={{ marginBottom: 8 }}>{t('howOften')}</T><Row style={{ flexWrap: 'wrap' }}>{(['weekly', 'biweekly', 'monthly'] as const).map((f) => <Chip key={f} label={t(f)} on={freq === f} onPress={() => setFreq(f)} />)}</Row></Card>
-      {addr ? (
+      <Card><T w="bold" style={{ marginBottom: 8 }}>{t('deliveryAddress')}</T><AddressList selectedId={addr?.id} onSelect={setAddrId} /></Card>
+      {addr && (
         <Card>
           <Row style={{ justifyContent: 'space-between', marginBottom: 8 }}><T color={colors.muted}>{t('deliveryDayArea')}</T><T w="semibold" color={colors.azure} size={13}>{addr.route_code}</T></Row>
           <Row style={{ flexWrap: 'wrap' }}>{addr.delivery_days.map((d: number) => <Chip key={d} label={dayName(lang, d)} on={day === d} onPress={() => setDay(d)} />)}</Row>
           <Row style={{ flexWrap: 'wrap', marginTop: 8 }}>{addr.slots.map((x: string) => <Chip key={x} label={slotLabel(x)} on={slot === x} onPress={() => setSlot(x)} />)}</Row>
         </Card>
-      ) : <AddressCard />}
+      )}
       <PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} />
       {!!err && <T color={colors.err} w="semibold">{err}</T>}
     </Screen>
@@ -445,6 +433,10 @@ export function AccountScreen() {
           </Row>
         </Card>
       )}
+      <Card>
+        <T w="bold" style={{ marginBottom: 8 }}>{t('addressBook')}</T>
+        <AddressList />
+      </Card>
       <Card>
         <T w="bold" style={{ marginBottom: 8 }}>{t('topUpWallet')}</T>
         <Row>{[5, 10, 20].map((a) => <Chip key={a} label={omr(a * 1000, lang)} on={amount === a} onPress={() => setAmount(a)} />)}</Row>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state';
 import { api, ApiErr, type Quote } from '../api';
 import { ProductCard, StatusBadge, Stepper, Timeline, TrackMap } from '../components';
+import { AddressBook } from '../address';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel } from '../../../shared/i18n';
 
 export function Home() {
@@ -114,25 +115,6 @@ function CartBar() {
     <Link to="/checkout" className="btn">{t('checkout')}</Link></div></div>;
 }
 
-export function AddressForm({ onDone }: { onDone: () => void }) {
-  const { t, token, areas, name, refreshMe } = useApp();
-  const [f, setF] = useState({ label: 'Home', areaId: areas[0]?.id ?? '', building: '', notes: '' });
-  const save = async () => {
-    await api('/api/me/addresses', { token, body: { ...f, areaId: f.areaId || areas[0].id } });
-    await refreshMe();
-    onDone();
-  };
-  return (
-    <div className="form">
-      <label>{t('label')}<input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></label>
-      <label>{t('area')}<select value={f.areaId} onChange={(e) => setF({ ...f, areaId: e.target.value })}>{areas.map((a) => <option key={a.id} value={a.id}>{name(a)}</option>)}</select></label>
-      <label>{t('building')}<input value={f.building} onChange={(e) => setF({ ...f, building: e.target.value })} /></label>
-      <label>{t('notes')}<input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
-      <button className="btn" onClick={save}>{t('save')}</button>
-    </div>
-  );
-}
-
 function PaymentPicker({ method, setMethod, card, setCard, wallet }: { method: string; setMethod: (m: any) => void; card: string; setCard: (c: string) => void; wallet: number }) {
   const { t, lang } = useApp();
   return (
@@ -164,7 +146,6 @@ export function Checkout() {
   const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe } = useApp();
   const nav = useNavigate();
   const [addrId, setAddrId] = useState<number | null>(null);
-  const [showAddr, setShowAddr] = useState(false);
   const addr = me?.addresses.find((a) => a.id === addrId) ?? me?.addresses[0];
   const slots = useSlots(addr?.area_id);
   const [date, setDate] = useState('');
@@ -209,10 +190,7 @@ export function Checkout() {
             <>
               <div className="card">
                 <h3>{t('deliveryAddress')}</h3>
-                {me?.addresses.map((a) => (
-                  <label key={a.id} className="radio"><input type="radio" name="addr" checked={addr?.id === a.id} onChange={() => setAddrId(a.id)} /> <b>{a.label}</b> · {name({ name_en: a.area_en, name_ar: a.area_ar })} · {a.building}</label>
-                ))}
-                {showAddr || !me?.addresses.length ? <AddressForm onDone={() => setShowAddr(false)} /> : <button className="link" onClick={() => setShowAddr(true)}>+ {t('addAddress')}</button>}
+                <AddressBook selectedId={addr?.id} onSelect={setAddrId} />
               </div>
               {slots && (
                 <div className="card">
@@ -249,7 +227,8 @@ export function Subscribe() {
   const [productId, setProductId] = useState('r189');
   const [qty, setQty] = useState(4);
   const [freq, setFreq] = useState<'weekly' | 'biweekly' | 'monthly'>('weekly');
-  const addr = me?.addresses[0];
+  const [addrId, setAddrId] = useState<number | null>(null);
+  const addr = me?.addresses.find((a) => a.id === addrId) ?? me?.addresses[0];
   const [day, setDay] = useState<number | null>(null);
   const [slot, setSlot] = useState('');
   const [method, setMethod] = useState<'wallet' | 'card' | 'cod'>('cod');
@@ -283,8 +262,9 @@ export function Subscribe() {
         <div className="chipsel">{(['weekly', 'biweekly', 'monthly'] as const).map((f) => <button key={f} className={freq === f ? 'chip on' : 'chip'} aria-pressed={freq === f} onClick={() => setFreq(f)}>{t(f)}</button>)}</div>
       </div>
       {!token ? <div className="card center"><h3>{t('signInToContinue')}</h3><Link className="btn" to="/login?next=/subscribe">{t('signIn')}</Link></div>
-        : !addr ? <div className="card"><h3>{t('addAddress')}</h3><AddressForm onDone={() => {}} /></div> : (
+        : !addr ? <div className="card"><h3>{t('deliveryAddress')}</h3><AddressBook /></div> : (
           <>
+            <div className="card"><h3>{t('deliveryAddress')}</h3><AddressBook selectedId={addr.id} onSelect={setAddrId} /></div>
             <div className="card"><h3>{t('deliveryDayArea')} <small className="muted">· {name({ name_en: addr.area_en, name_ar: addr.area_ar })} · {addr.route_code}</small></h3>
               <div className="chipsel">{addr.delivery_days.map((d) => <button key={d} className={day === d ? 'chip on' : 'chip'} aria-pressed={day === d} onClick={() => setDay(d)}>{dayName(lang, d)}</button>)}</div>
               <div className="chipsel">{addr.slots.map((s) => <button key={s} className={slot === s ? 'chip on' : 'chip'} aria-pressed={slot === s} onClick={() => setSlot(s)}>{slotLabel(s)}</button>)}</div>
@@ -431,6 +411,7 @@ export function Account() {
           </div>
         </div>
       )}
+      <div className="card mt"><h3>{t('addressBook')}</h3><AddressBook /></div>
       <div className="grid2 mt">
         <div className="card">
           <h3>{t('topUpWallet')}</h3>

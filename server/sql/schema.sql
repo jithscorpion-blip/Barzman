@@ -146,3 +146,11 @@ create table if not exists bottle_ledger (
 
 create index if not exists orders_customer_idx on orders(customer_id, created_at desc);
 create index if not exists orders_status_idx on orders(status, delivery_date);
+
+-- v2: map-captured addresses
+alter table areas add column if not exists lat double precision;
+alter table areas add column if not exists lng double precision;
+alter table addresses add column if not exists lat double precision;
+alter table addresses add column if not exists lng double precision;
+alter table addresses add column if not exists geo_text text not null default '';
+alter table addresses add column if not exists archived boolean not null default false;

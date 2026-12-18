@@ -22,7 +22,7 @@ export type Product = {
   price_baisa: number; deposit_baisa: number; subscribable: boolean;
 };
 export type Area = { id: string; name_en: string; name_ar: string; route_code: string; delivery_days: number[]; slots: string[] };
-export type Address = { id: number; label: string; area_id: string; building: string; notes: string; area_en: string; area_ar: string; route_code: string; delivery_days: number[]; slots: string[] };
+export type Address = { id: number; label: string; area_id: string; building: string; notes: string; lat: number | null; lng: number | null; geo_text: string; is_default: boolean; area_en: string; area_ar: string; route_code: string; delivery_days: number[]; slots: string[] };
 export type Me = {
   id: number; phone: string; name: string; lang: 'en' | 'ar'; walletBaisa: number; bottlesHeld: number; depositBaisa: number;
   addresses: Address[];

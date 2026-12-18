@@ -7,14 +7,43 @@
     "icon": "./assets/icon.png",
     "scheme": "barzman",
     "userInterfaceStyle": "light",
-    "splash": { "image": "./assets/splash-icon.png", "resizeMode": "contain", "backgroundColor": "#0A7BC2" },
-    "ios": { "supportsTablet": false, "bundleIdentifier": "om.barzman.demo" },
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A7BC2"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "om.barzman.demo",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Barzman uses your location to pin your delivery address on the map."
+      }
+    },
     "android": {
       "package": "om.barzman.demo",
-      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#0A7BC2" }
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0A7BC2"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ]
     },
-    "web": { "favicon": "./assets/favicon.png" },
-    "plugins": ["expo-font"],
-    "extra": { "apiUrl": "http://localhost:3000" }
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Barzman uses your location to pin your delivery address on the map."
+        }
+      ]
+    ],
+    "extra": {
+      "apiUrl": "http://localhost:3000"
+    }
   }
 }
