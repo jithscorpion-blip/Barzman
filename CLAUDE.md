@@ -24,5 +24,8 @@ Design system: **read `design-system/consumer/MASTER.md` before touching any UI.
 ## Domain rules (server)
 - Money in integer baisa (1 OMR = 1000). Never floats for money.
 - Returnable bottles swap against empties held; new bottles carry a refundable deposit; short empties at the door add deposit. Deposit never touches the wallet.
-- Delivery dates come from the address's route days. An address's area comes from its map pin (nearest area within 15 km).
+- Delivery: any day in the booking window, in one of the active slots (`slot_templates`). A slot is bookable only if the planner (`server/src/planner.ts`) can add the stop to a van on duty without making any stop late, exceeding the van's EF load or the driver's max day. Never bypass it except for subscription runs (`force`), which the planning board flags.
+- EF = base units per pallet (165) / product units per pallet. Truck capacity = pallets x 165.
+- Stock: available = on hand − reserved (open orders not yet loaded). Never let an order book more than available. Stock movements always carry a reason code.
+- An address's area comes from its map pin (nearest area within 15 km); the warehouse is the nearest active one.
 - Demo-only shortcuts (OTP 1234, test cards, simulated van position) stay clearly labelled.

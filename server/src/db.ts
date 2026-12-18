@@ -2,6 +2,8 @@ import pg from 'pg';
 
 // Return DATE columns as plain 'YYYY-MM-DD' strings, not JS Dates in local time.
 pg.types.setTypeParser(1082, (v) => v);
+// NUMERIC (used only for EF, never money) as a JS number.
+pg.types.setTypeParser(1700, (v) => Number(v));
 
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL ?? 'postgres://barzman:barzman@localhost:5432/barzman',

@@ -19,10 +19,13 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 export type Product = {
   id: string; sku: string; name_en: string; name_ar: string; desc_en: string; desc_ar: string;
   category: 'gallon' | 'bottle' | 'pack'; kind: 'returnable' | 'disposable' | 'standard'; pack_qty: number;
-  price_baisa: number; deposit_baisa: number; subscribable: boolean;
+  price_baisa: number; deposit_baisa: number; subscribable: boolean; available: number; upp: number;
 };
-export type Area = { id: string; name_en: string; name_ar: string; route_code: string; delivery_days: number[]; slots: string[] };
-export type Address = { id: number; label: string; area_id: string; building: string; notes: string; lat: number | null; lng: number | null; geo_text: string; is_default: boolean; area_en: string; area_ar: string; route_code: string; delivery_days: number[]; slots: string[] };
+export type Area = { id: string; name_en: string; name_ar: string; route_code: string; lat: number | null; lng: number | null };
+export type Address = { id: number; label: string; area_id: string; building: string; notes: string; lat: number | null; lng: number | null; geo_text: string; is_default: boolean; area_en: string; area_ar: string; route_code: string };
+export type SlotT = { id: string; label: string };
+export type SlotStatus = 'open' | 'few' | 'full' | 'closed';
+export type SlotDays = { warehouse: { id: string; name_en: string; name_ar: string }; days: { date: string; slots: (SlotT & { status: SlotStatus; dropsLeft: number })[] }[] };
 export type Me = {
   id: number; phone: string; name: string; lang: 'en' | 'ar'; walletBaisa: number; bottlesHeld: number; depositBaisa: number;
   addresses: Address[];

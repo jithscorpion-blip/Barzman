@@ -13,6 +13,8 @@
   --map-ground: #E9EFF5;
   --map-block: #D6E2EE;
   --ok: #1d7a46;
+  --ok-tint: #E7F5EC;
+  --err-tint: #FBECEB;
   --err: #b3261e;
   --r: 16px;
   --head: 'Space Grotesk', 'IBM Plex Sans Arabic', system-ui, sans-serif;
@@ -260,3 +262,57 @@ tbody tr:hover, tbody tr.on { background: var(--ice); }
 .pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .reason { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .reason select { width: auto; padding: 6px 10px; }
+
+/* Slots and stock (v3) */
+.slotgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.slotbtn { display: grid; gap: 4px; justify-items: start; text-align: start; padding: 12px 14px; min-height: 64px; border-radius: 14px; border: 1.5px solid var(--line-strong); background: #fff; color: var(--navy); }
+.slotbtn b { font-family: var(--head); font-size: 16px; }
+.slotbtn.on { border-color: var(--azure); background: var(--ice); }
+.slotbtn:disabled { cursor: not-allowed; background: var(--canvas); color: var(--muted); }
+.slotpill { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--ok-tint); color: var(--ok); }
+.st-few .slotpill { background: var(--warn-tint); color: var(--warn); }
+.st-full .slotpill { background: var(--err-tint); color: var(--err); }
+.st-closed .slotpill { background: var(--line); color: var(--muted); }
+.chip:disabled { opacity: .5; cursor: not-allowed; }
+.stock-low { font-size: 12px; font-weight: 600; color: var(--warn); margin-top: 4px; }
+.stock-out { font-size: 13px; font-weight: 600; color: var(--err); background: var(--err-tint); padding: 6px 12px; border-radius: 999px; }
+.pcard.is-out .pimg img { opacity: .45; }
+
+/* Back office: planning, stock, roster, settings */
+.bo-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.plan { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; align-items: start; }
+.plan-map { height: 560px; }
+.runs { display: grid; gap: 10px; max-height: 560px; overflow: auto; }
+.run { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: #fff; border-inline-start: 5px solid var(--van, var(--azure)); }
+.run h4 { margin: 0 0 4px; font-family: var(--head); font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.meter { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 4px 0 2px; }
+.meter > i { display: block; height: 100%; background: var(--azure); }
+.meter.over > i { background: var(--err); }
+.stoprow { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.stoprow select { padding: 4px 6px; font-size: 12px; width: auto; }
+.seq { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; background: var(--van, var(--azure)); }
+.over-pill { background: var(--err-tint); color: var(--err); font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+.frozen-pill { background: var(--ice); color: var(--azure-dk); font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+.bz-stop { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font: 700 12px var(--body); border: 2px solid #fff; background: var(--van, var(--azure)); }
+.bz-depot { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--navy); color: #fff; font: 700 11px var(--body); border: 2px solid #fff; }
+.roster td, .roster th { text-align: center; }
+.roster td:first-child, .roster th:first-child { text-align: start; }
+.rcell { min-width: 44px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--ok-tint); color: var(--ok); font-weight: 600; font-size: 12px; }
+.rcell.off { background: var(--canvas); color: var(--muted); text-decoration: line-through; }
+.formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.formgrid label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.formgrid input, .formgrid select { padding: 8px 10px; }
+.tbl-input { width: 90px; padding: 6px 8px; }
+.loadsheet table { width: 100%; }
+@media (max-width: 1100px) { .plan, .bo-grid2 { grid-template-columns: 1fr; } }
+@media print {
+  .bo-side, .bo-kpis, .noprint { display: none !important; }
+  .bo { display: block; }
+  .loadsheet { break-inside: avoid; }
+}
+.vline { fill: none; stroke-width: 4; stroke-opacity: .85; }
+.van-0 { --van: var(--azure); stroke: var(--azure); } .van-1 { --van: var(--navy); stroke: var(--navy); }
+.van-2 { --van: var(--ok); stroke: var(--ok); } .van-3 { --van: var(--warn); stroke: var(--warn); }
+.van-4 { --van: var(--azure-dk); stroke: var(--azure-dk); } .van-5 { --van: var(--muted); stroke: var(--muted); }
+.vline.unassigned { stroke: var(--err); stroke-dasharray: 6 6; }
+.roster td:first-child { white-space: nowrap; }

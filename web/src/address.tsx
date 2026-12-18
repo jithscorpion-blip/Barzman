@@ -3,11 +3,11 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api, ApiErr, type Address } from './api';
 import { useApp } from './state';
-import { dayName, errorText } from '../../shared/i18n';
+import { errorText } from '../../shared/i18n';
 
 // OpenStreetMap tiles and Nominatim reverse geocoding: free, fine for a demo's traffic.
 // For production volume switch to a paid tile/geocoding plan (MapTiler, Mapbox, Google).
-const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const MUSCAT = { lat: 23.588, lng: 58.428 };
 
 const pinIcon = L.divIcon({
@@ -124,7 +124,7 @@ export function AddressEditor({ address, onDone, onCancel }: { address?: Address
       <MapPicker value={pin} onChange={setPin} />
       {msg && <p className="hint">{msg}</p>}
       {area && (area.covered
-        ? <p className="hint ok-hint">✓ {t('areaMatched', { a: name(area.area), r: area.area.route_code, d: area.area.delivery_days.map((d: number) => dayName(lang, d)).join(' · ') })}</p>
+        ? <p className="hint ok-hint">✓ {t('areaMatched', { a: name(area.area) })}</p>
         : <p className="err">{t('outsideArea')}</p>)}
       {geoText && <p className="muted small">📍 {geoText}</p>}
       <div className="form">

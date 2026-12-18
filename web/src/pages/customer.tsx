@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp } from '../state';
-import { api, ApiErr, type Quote } from '../api';
+import { api, ApiErr, type Quote, type SlotDays } from '../api';
 import { ProductCard, StatusBadge, Stepper, Timeline, TrackMap } from '../components';
 import { AddressBook } from '../address';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, vatOf } from '../../../shared/i18n';
 
 export function Home() {
-  const { t, lang, products, areas, name } = useApp();
+  const { t, lang, products, areas, slots, name } = useApp();
   const [area, setArea] = useState('');
   const picked = areas.find((a) => a.id === area);
   const gallons = products.filter((p) => p.category === 'gallon');
@@ -29,7 +29,7 @@ export function Home() {
                 </select>
                 <Link className="btn" to="/shop">{t('orderNow')}</Link>
               </div>
-              {picked && <div className="areabox-days">{t('deliversOn')}: <b>{picked.delivery_days.map((d) => dayName(lang, d)).join(' · ')}</b> · {picked.slots.map(slotLabel).join(', ')}</div>}
+              {picked && <div className="areabox-days">✓ <b>{name(picked)}</b> · {t('slotsDaily', { n: slots.length })}: {slots.map((s) => slotLabel(s.label)).join(' · ')}</div>}
             </div>
           </div>
           <div className="hero-img"><img src="/img/p15.jpg" alt="" /></div>
@@ -136,18 +136,62 @@ function PaymentPicker({ method, setMethod, card, setCard, wallet }: { method: s
   );
 }
 
-function useSlots(areaId?: string) {
-  const [s, setS] = useState<{ dates: string[]; slots: string[] } | null>(null);
-  useEffect(() => { if (areaId) api(`/api/areas/${areaId}/slots`).then(setS); }, [areaId]);
-  return s;
+/** Date and slot picker. Statuses come from live van capacity, so full slots close by themselves. */
+export function SlotPicker({ addressId, items, date, slot, onPick, nonce }: {
+  addressId?: number; items: { productId: string; qty: number }[]; date: string; slot: string;
+  onPick: (date: string, slot: string) => void; nonce?: number;
+}) {
+  const { t, lang, token } = useApp();
+  const [data, setData] = useState<SlotDays | null>(null);
+  const key = JSON.stringify(items);
+  useEffect(() => {
+    if (!addressId || !token) return;
+    let live = true;
+    const h = setTimeout(() => {
+      api<SlotDays>('/api/slots', { token, body: { addressId, items } }).then((d) => {
+        if (!live) return;
+        setData(d);
+        const cur = d.days.find((x) => x.date === date)?.slots.find((s) => s.id === slot);
+        if (!cur || cur.status === 'full' || cur.status === 'closed') {
+          const first = d.days.flatMap((x) => x.slots.map((s) => ({ date: x.date, s }))).find((x) => x.s.status === 'open' || x.s.status === 'few');
+          onPick(first?.date ?? '', first?.s.id ?? '');
+        }
+      }).catch(() => {});
+    }, 250);
+    return () => { live = false; clearTimeout(h); };
+  }, [addressId, token, key, nonce]);
+  if (!data) return null;
+  const day = data.days.find((d) => d.date === date);
+  const dayOpen = (d: SlotDays['days'][number]) => d.slots.some((s) => s.status === 'open' || s.status === 'few');
+  const anyOpen = data.days.some(dayOpen);
+  return (
+    <div className="card">
+      <h3>{t('deliveryDay')}</h3>
+      {!anyOpen && <p className="err" role="alert">{t('noSlots')}</p>}
+      <div className="chipsel">{data.days.map((d) => (
+        <button key={d.date} className={date === d.date ? 'chip on' : 'chip'} aria-pressed={date === d.date} disabled={!dayOpen(d)}
+          onClick={() => { const f = d.slots.find((s) => s.status === 'open' || s.status === 'few'); onPick(d.date, f?.id ?? ''); }}>{fmtDate(lang, d.date)}</button>
+      ))}</div>
+      <h3>{t('timeSlot')}</h3>
+      <div className="slotgrid">{(day?.slots ?? data.days[0].slots).map((s) => {
+        const can = !!day && (s.status === 'open' || s.status === 'few');
+        return (
+          <button key={s.id} className={`slotbtn st-${s.status}${slot === s.id && day ? ' on' : ''}`} aria-pressed={slot === s.id} disabled={!can} onClick={() => onPick(date, s.id)}>
+            <b>{slotLabel(s.label)}</b><span className="slotpill">{t(`slot_${s.status}` as any)}</span>
+          </button>
+        );
+      })}</div>
+      <p className="hint">{t('slotHint', { h: 2 })}</p>
+    </div>
+  );
 }
 
 export function Checkout() {
-  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe } = useApp();
+  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe, refreshCatalog } = useApp();
   const nav = useNavigate();
   const [addrId, setAddrId] = useState<number | null>(null);
   const addr = me?.addresses.find((a) => a.id === addrId) ?? me?.addresses[0];
-  const slots = useSlots(addr?.area_id);
+  const [nonce, setNonce] = useState(0);
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
   const [method, setMethod] = useState<'wallet' | 'card' | 'cod'>('card');
@@ -157,7 +201,6 @@ export function Checkout() {
   const [busy, setBusy] = useState(false);
   const items = useMemo(() => Object.entries(cart).map(([productId, qty]) => ({ productId, qty })), [cart]);
 
-  useEffect(() => { if (slots) { setDate(slots.dates[0]); setSlot(slots.slots[0]); } }, [slots]);
   useEffect(() => {
     if (!token || !items.length) { setQuote(null); return; }
     api('/api/quote', { token, body: { items } }).then(setQuote).catch(() => setQuote(null));
@@ -170,8 +213,13 @@ export function Checkout() {
     setBusy(true); setErr('');
     try {
       const o = await api('/api/orders', { token, body: { items, addressId: addr.id, deliveryDate: date, slot, paymentMethod: method, card: method === 'card' ? { number: card } : undefined, channel: 'web' } });
-      clearCart(); await refreshMe(); nav(`/orders/${o.id}?new=1`);
-    } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } finally { setBusy(false); }
+      clearCart(); await Promise.all([refreshMe(), refreshCatalog()]); nav(`/orders/${o.id}?new=1`);
+    } catch (e) {
+      const code = (e as ApiErr).code;
+      setErr(errorText(lang, code));
+      if (code === 'out_of_stock') await refreshCatalog();
+      if (code === 'out_of_stock' || code === 'slot_full' || code === 'slot_closed') setNonce((n) => n + 1);
+    } finally { setBusy(false); }
   };
 
   return (
@@ -192,14 +240,7 @@ export function Checkout() {
                 <h3>{t('deliveryAddress')}</h3>
                 <AddressBook selectedId={addr?.id} onSelect={setAddrId} />
               </div>
-              {slots && (
-                <div className="card">
-                  <h3>{t('deliveryDay')} <small className="muted">· {addr?.route_code}</small></h3>
-                  <div className="chipsel">{slots.dates.map((d) => <button key={d} className={date === d ? 'chip on' : 'chip'} aria-pressed={date === d} onClick={() => setDate(d)}>{fmtDate(lang, d)}</button>)}</div>
-                  <h3>{t('timeSlot')}</h3>
-                  <div className="chipsel">{slots.slots.map((s) => <button key={s} className={slot === s ? 'chip on' : 'chip'} aria-pressed={slot === s} onClick={() => setSlot(s)}>{slotLabel(s)}</button>)}</div>
-                </div>
-              )}
+              <SlotPicker addressId={addr?.id} items={items} date={date} slot={slot} nonce={nonce} onPick={(d, s) => { setDate(d); setSlot(s); }} />
               <div className="card"><h3>{t('payWith')}</h3><PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} wallet={me?.walletBaisa ?? 0} /></div>
             </>
           )}
@@ -213,7 +254,7 @@ export function Checkout() {
             {quote.empties_expected > 0 && <p className="hint">♻ {t('swapNote', { e: quote.empties_expected })}</p>}
             {quote.new_bottles > 0 && <p className="hint">{t('depositNote', { n: quote.new_bottles })}</p>}
             {err && <p className="err" role="alert">{err}</p>}
-            <button className="btn btn-block" disabled={busy || !addr || !date} onClick={place}>{busy ? t('placing') : t('placeOrder')}</button>
+            <button className="btn btn-block" disabled={busy || !addr || !date || !slot} onClick={place}>{busy ? t('placing') : t('placeOrder')}</button>
           </aside>
         )}
       </div>
@@ -222,7 +263,7 @@ export function Checkout() {
 }
 
 export function Subscribe() {
-  const { t, lang, token, me, products, name, refreshMe } = useApp();
+  const { t, lang, token, me, products, slots, name, refreshMe } = useApp();
   const nav = useNavigate();
   const subs = products.filter((p) => p.subscribable);
   const [productId, setProductId] = useState('r189');
@@ -230,14 +271,14 @@ export function Subscribe() {
   const [freq, setFreq] = useState<'weekly' | 'biweekly' | 'monthly'>('weekly');
   const [addrId, setAddrId] = useState<number | null>(null);
   const addr = me?.addresses.find((a) => a.id === addrId) ?? me?.addresses[0];
-  const [day, setDay] = useState<number | null>(null);
+  const [day, setDay] = useState<number>(() => (new Date().getUTCDay() + 1) % 7);
   const [slot, setSlot] = useState('');
   const [method, setMethod] = useState<'wallet' | 'card' | 'cod'>('cod');
   const [card, setCard] = useState('4242 4242 4242 4242');
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const p = products.find((x) => x.id === productId);
-  useEffect(() => { if (addr) { setDay(addr.delivery_days[0]); setSlot(addr.slots[0]); } }, [addr?.id]);
+  useEffect(() => { if (!slot && slots.length) setSlot(slots[0].id); }, [slots]);
 
   const start = async () => {
     setErr('');
@@ -266,9 +307,10 @@ export function Subscribe() {
         : !addr ? <div className="card"><h3>{t('deliveryAddress')}</h3><AddressBook /></div> : (
           <>
             <div className="card"><h3>{t('deliveryAddress')}</h3><AddressBook selectedId={addr.id} onSelect={setAddrId} /></div>
-            <div className="card"><h3>{t('deliveryDayArea')} <small className="muted">· {name({ name_en: addr.area_en, name_ar: addr.area_ar })} · {addr.route_code}</small></h3>
-              <div className="chipsel">{addr.delivery_days.map((d) => <button key={d} className={day === d ? 'chip on' : 'chip'} aria-pressed={day === d} onClick={() => setDay(d)}>{dayName(lang, d)}</button>)}</div>
-              <div className="chipsel">{addr.slots.map((s) => <button key={s} className={slot === s ? 'chip on' : 'chip'} aria-pressed={slot === s} onClick={() => setSlot(s)}>{slotLabel(s)}</button>)}</div>
+            <div className="card"><h3>{t('deliveryDayArea')} <small className="muted">· {name({ name_en: addr.area_en, name_ar: addr.area_ar })}</small></h3>
+              <div className="chipsel">{[0, 1, 2, 3, 4, 5, 6].map((d) => <button key={d} className={day === d ? 'chip on' : 'chip'} aria-pressed={day === d} onClick={() => setDay(d)}>{dayName(lang, d)}</button>)}</div>
+              <h3>{t('timeSlot')}</h3>
+              <div className="chipsel">{slots.map((s) => <button key={s.id} className={slot === s.id ? 'chip on' : 'chip'} aria-pressed={slot === s.id} onClick={() => setSlot(s.id)}>{slotLabel(s.label)}</button>)}</div>
             </div>
             <div className="card"><h3>{t('payWith')}</h3><PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} wallet={me?.walletBaisa ?? 0} /></div>
             <div className="card sumbar">

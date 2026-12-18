@@ -43,7 +43,7 @@ export const TABS = ['home', 'shop', 'orders', 'account'] as const;
 type Ctx = {
   lang: Lang; rtl: boolean; setLang: (l: Lang) => void; t: (k: Key, v?: Record<string, string | number>) => string;
   token: string | null; setToken: (t: string | null) => void; me: any; refreshMe: () => Promise<void>;
-  products: any[]; areas: any[]; cart: Record<string, number>; setQty: (id: string, q: number) => void; clearCart: () => void;
+  products: any[]; areas: any[]; slots: { id: string; label: string }[]; cart: Record<string, number>; setQty: (id: string, q: number) => void; clearCart: () => void;
   name: (o: { name_en: string; name_ar: string }) => string;
   route: Route; go: (r: Route) => void; back: () => void; stack: Route[];
   catalogError: boolean; reloadCatalog: () => void;
@@ -57,6 +57,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<any>(null);
   const [products, setProducts] = useState<any[]>([]);
   const [areas, setAreas] = useState<any[]>([]);
+  const [slots, setSlots] = useState<{ id: string; label: string }[]>([]);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [catalogError, setCatalogError] = useState(false);
@@ -69,9 +70,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   const reloadCatalog = useCallback(() => {
     setCatalogError(false);
-    api('/api/catalog').then((c) => { setProducts(c.products); setAreas(c.areas); }).catch(() => setCatalogError(true));
+    api('/api/catalog').then((c) => { setProducts(c.products); setAreas(c.areas); setSlots(c.slots ?? []); }).catch(() => setCatalogError(true));
   }, []);
   useEffect(reloadCatalog, [reloadCatalog]);
+  // Stock can run out while items sit in the cart: trim the cart to what is still available.
+  useEffect(() => {
+    if (!products.length) return;
+    setCart((c) => {
+      let changed = false;
+      const n = { ...c };
+      for (const [id, q] of Object.entries(c)) {
+        const max = Math.min(50, products.find((p) => p.id === id)?.available ?? 0);
+        if (q > max) { changed = true; if (max <= 0) delete n[id]; else n[id] = max; }
+      }
+      return changed ? n : c;
+    });
+  }, [products]);
 
   const setToken = (v: string | null) => { setTokenS(v); if (v) AsyncStorage.setItem('bz.token', v); else { AsyncStorage.removeItem('bz.token'); setMe(null); } };
   const refreshMe = useCallback(async () => {
@@ -82,15 +96,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(() => ({
     lang, rtl: lang === 'ar', setLang: (l) => { setLangS(l); AsyncStorage.setItem('bz.lang', l); },
-    t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, cart,
-    setQty: (id, q) => setCart((c) => { const n = { ...c }; if (q <= 0) delete n[id]; else n[id] = Math.min(q, 50); return n; }),
+    t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, slots, cart,
+    setQty: (id, q) => setCart((c) => {
+      const max = Math.min(50, products.find((p) => p.id === id)?.available ?? 50);
+      const n = { ...c }; if (q <= 0 || max <= 0) delete n[id]; else n[id] = Math.min(q, max); return n;
+    }),
     clearCart: () => setCart({}),
     name: (o) => (lang === 'ar' ? o.name_ar : o.name_en),
     route: stack[stack.length - 1], stack,
     go: (r) => setStack((s) => (TABS.includes(r.name as any) ? [r] : [...s, r])),
     back: () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)),
     catalogError, reloadCatalog,
-  }), [lang, token, me, refreshMe, products, areas, cart, stack, catalogError, reloadCatalog]);
+  }), [lang, token, me, refreshMe, products, areas, slots, cart, stack, catalogError, reloadCatalog]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }
 
@@ -99,7 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 export const colors = {
   azure: '#0077C8', azureDark: '#00609F', navy: '#0B2239', ice: '#F4F7FA', tint: '#E8F2FA',
   line: '#E2E8F0', lineStrong: '#CBD5E1', muted: '#4A5D72', white: '#fff', ok: '#1d7a46', okTint: '#E7F5EC',
-  err: '#b3261e', warn: '#8A5A00', warnTint: '#FFF4DB', mapGround: '#E9EFF5', mapBlock: '#D6E2EE',
+  err: '#b3261e', errTint: '#FBECEB', warn: '#8A5A00', warnTint: '#FFF4DB', mapGround: '#E9EFF5', mapBlock: '#D6E2EE',
 };
 
 type W = 'regular' | 'semibold' | 'bold';
@@ -128,10 +145,10 @@ export function Btn({ title, onPress, kind = 'primary', small, disabled, style }
   );
 }
 
-export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+export function Chip({ label, on, onPress, disabled }: { label: string; on: boolean; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress}
-      style={{ borderRadius: 999, borderWidth: 1.5, borderColor: on ? colors.azure : colors.lineStrong, backgroundColor: on ? colors.azure : colors.white, paddingVertical: 10, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' }}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: on, disabled }} onPress={onPress} disabled={disabled}
+      style={{ opacity: disabled ? 0.45 : 1, borderRadius: 999, borderWidth: 1.5, borderColor: on ? colors.azure : colors.lineStrong, backgroundColor: on ? colors.azure : colors.white, paddingVertical: 10, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' }}>
       <T w="semibold" size={14} color={on ? colors.white : colors.navy}>{label}</T>
     </Pressable>
   );

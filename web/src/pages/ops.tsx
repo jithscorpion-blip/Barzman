@@ -1,0 +1,406 @@
+// Back-office operations screens: planning board with map, stock, driver roster, customer master, settings.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { api, ApiErr } from '../api';
+import { useApp } from '../state';
+import { MapPicker, TILES } from '../address';
+import { STOCK_REASONS, errorText, fmtDate, hhmm, omr, slotLabel } from '../../../shared/i18n';
+
+type Tok = { token: string };
+const vanClass = (i: number) => `van-${i % 6}`;
+const today = () => new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10);
+const addDays = (d: string, n: number) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+
+// ---------- Planning ----------
+
+function PlanMap({ plan }: { plan: any }) {
+  const el = useRef<HTMLDivElement>(null);
+  const map = useRef<L.Map | null>(null);
+  const layer = useRef<L.LayerGroup | null>(null);
+  useEffect(() => {
+    if (!el.current || map.current) return;
+    const m = L.map(el.current).setView([23.62, 58.25], 10);
+    L.tileLayer(TILES, { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(m);
+    map.current = m;
+    layer.current = L.layerGroup().addTo(m);
+    return () => { m.remove(); map.current = null; };
+  }, []);
+  useEffect(() => {
+    const m = map.current;
+    const g = layer.current;
+    if (!m || !g || !plan) return;
+    g.clearLayers();
+    const depot: [number, number] = [plan.warehouse.lat, plan.warehouse.lng];
+    const pts: [number, number][] = [depot];
+    L.marker(depot, { icon: L.divIcon({ className: '', html: '<div class="bz-depot">WH</div>', iconSize: [34, 34], iconAnchor: [17, 17] }), title: plan.warehouse.name_en }).addTo(g);
+    plan.runs.forEach((r: any, i: number) => {
+      const line: [number, number][] = [depot, ...r.stops.map((s: any) => [s.lat, s.lng] as [number, number]), depot];
+      if (r.stops.length) L.polyline(line, { className: `vline ${vanClass(i)}` }).addTo(g);
+      r.stops.forEach((s: any) => {
+        pts.push([s.lat, s.lng]);
+        L.marker([s.lat, s.lng], {
+          icon: L.divIcon({ className: '', html: `<div class="bz-stop ${vanClass(i)}">${s.seq}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }),
+          title: `${r.vanNo} · ${s.seq} · ${s.number}`,
+        }).bindTooltip(`${r.vanNo} #${s.seq} · ${s.number}<br>${s.customer_name || ''} · ${s.area_en}<br>ETA ${hhmm(s.etaMin)} · EF ${s.ef}`).addTo(g);
+      });
+    });
+    plan.unassigned.forEach((s: any) => {
+      pts.push([s.lat, s.lng]);
+      L.circleMarker([s.lat, s.lng], { radius: 9, className: 'vline unassigned' }).bindTooltip(`${s.number} · not on a van`).addTo(g);
+    });
+    m.invalidateSize();
+    if (pts.length > 1) m.fitBounds(L.latLngBounds(pts).pad(0.1)); else m.setView(depot, 11);
+  }, [plan]);
+  return <div ref={el} className="mapbox plan-map" />;
+}
+
+export function Planning({ token }: Tok) {
+  const { t, lang } = useApp();
+  const [date, setDate] = useState(today());
+  const [whs, setWhs] = useState<any[]>([]);
+  const [wh, setWh] = useState('');
+  const [plan, setPlan] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api('/api/admin/warehouses', { token }).then((w) => { setWhs(w); setWh(w[0]?.id ?? ''); });
+  }, [token]);
+  const load = async () => {
+    if (!wh) return;
+    setErr('');
+    try { setPlan(await api(`/api/admin/plan?${new URLSearchParams({ date, warehouseId: wh })}`, { token })); }
+    catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  useEffect(() => { load(); }, [date, wh]);
+  const act = async (path: string, body: object) => {
+    setBusy(true); setErr('');
+    try { setPlan(await api(path, { token, body })); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } finally { setBusy(false); }
+  };
+  const bucket = { date, warehouseId: wh };
+  const [slotPick, setSlotPick] = useState('');
+  const stopCount = plan ? plan.runs.reduce((a: number, r: any) => a + r.stops.length, 0) + plan.unassigned.length : 0;
+
+  return (
+    <>
+      <section className="card">
+        <div className="bo-filters noprint">
+          <label className="inline">{t('bo_date')} <input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <button className="btn btn-ghost btn-sm" onClick={() => setDate(addDays(date, 1))}>+1</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => setDate(addDays(date, -1))}>−1</button>
+          {whs.length > 1 && <select value={wh} onChange={(e) => setWh(e.target.value)} aria-label={t('bo_warehouse')}>{whs.map((w) => <option key={w.id} value={w.id}>{lang === 'ar' ? w.name_ar : w.name_en}</option>)}</select>}
+          <div className="grow" />
+          {plan && !plan.frozen && <select value={slotPick || plan.slots[0]?.id} onChange={(e) => setSlotPick(e.target.value)} aria-label={t('bo_slot')}>{plan.slots.map((x: any) => <option key={x.id} value={x.id}>{slotLabel(x.label)}</option>)}</select>}
+          {plan && !plan.frozen && <button className="btn btn-ghost btn-sm" disabled={busy} title={t('bo_demoNote')} onClick={async () => { setBusy(true); try { const r = await api('/api/admin/demo/orders', { token, body: { date, slotId: slotPick || plan.slots[0]?.id, count: 12 } }); if (r.stoppedBy) setErr(errorText(lang, r.stoppedBy)); } finally { setBusy(false); load(); } }}>{t('bo_demoOrders')}</button>}
+          {plan && !plan.frozen && <button className="btn btn-sm" disabled={busy || !stopCount} onClick={() => act('/api/admin/plan/replan', bucket)}>{t('bo_replan')}</button>}
+          {plan && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act('/api/admin/plan/freeze', { ...bucket, frozen: !plan.frozen })}>{plan.frozen ? t('bo_unfreeze') : t('bo_freeze')}</button>}
+          {plan?.frozen && <button className="btn btn-ghost btn-sm" onClick={() => window.print()}>{t('bo_print')}</button>}
+        </div>
+        {err && <p className="err" role="alert">{err}</p>}
+        <small className="muted">{t('bo_travelNote')}</small>
+      </section>
+      {plan && (
+        <div className="plan">
+          <section className="card noprint"><PlanMap plan={plan} /></section>
+          <section className="runs">
+            <div className="row"><b>{lang === 'ar' ? plan.warehouse.name_ar : plan.warehouse.name_en} · {fmtDate(lang, plan.date)}</b>{plan.frozen && <span className="frozen-pill">{t('bo_frozen')}</span>}</div>
+            <div className="row">{plan.slots.map((x: any) => <span key={x.id} className="sbadge">{slotLabel(x.label)} · {x.orders}</span>)}</div>
+            {!stopCount && <p className="muted">{t('bo_noOrdersSlot')}</p>}
+            {plan.unassigned.length > 0 && (
+              <div className="run" style={{ ['--van' as any]: 'var(--err)' }}>
+                <h4>{t('bo_unassigned')} · {plan.unassigned.length}</h4>
+                {plan.unassigned.map((s: any) => (
+                  <div key={s.id} className="stoprow"><span className="seq">!</span><span>{s.number} · {s.area_en}<br /><small className="muted">{slotLabel(s.slot)} · {s.summary}</small></span>
+                    {!plan.frozen && <MoveSel runs={plan.runs} value={0} onChange={(d) => act('/api/admin/plan/move', { orderId: s.id, driverId: d })} />}</div>
+                ))}
+              </div>
+            )}
+            {plan.runs.map((r: any, i: number) => (
+              <div key={r.driverId} className={`run ${vanClass(i)}`}>
+                <h4><span className="seq">{i + 1}</span>{r.vanNo} · {r.driverName}{r.late > 0 && <span className="over-pill">{t('bo_late', { n: r.late })}</span>}{r.overEf > 0 && <span className="over-pill">{t('bo_over', { n: `EF ${r.overEf}` })}</span>}{r.overShift > 0 && <span className="over-pill">{t('bo_over', { n: t('bo_minutes', { n: r.overShift }) })}</span>}</h4>
+                <small className="muted">{t('bo_stops')} {r.stops.length}{r.stops.length > 0 && <> · {t('bo_depart')} {hhmm(r.departMin)} · {t('bo_back')} {hhmm(r.returnMin)} · {t('bo_drive', { n: r.driveMin })}</>}</small>
+                {r.offSlots.length > 0 && <><br /><small className="muted">{t('bo_offDuty')}: {r.offSlots.map(slotLabel).join(', ')}</small></>}
+                {r.stops.length > 0 && <div className={r.overShift > 0 ? 'meter over' : 'meter'}><i style={{ width: `${Math.min(100, (100 * (r.returnMin - r.departMin)) / r.maxShiftMin)}%` }} /></div>}
+                <small className="muted">{t('bo_efUsed', { u: r.ef.toFixed(1), c: r.capEf })}</small>
+                <div className={r.overEf > 0 ? 'meter over' : 'meter'}><i style={{ width: `${Math.min(100, (100 * r.ef) / r.capEf)}%` }} /></div>
+                {r.stops.map((s: any) => (
+                  <div key={s.id} className="stoprow">
+                    <span className="seq">{s.seq}</span>
+                    <span className={s.late ? 'err' : ''}>{hhmm(s.etaMin)} · {s.number} · {s.area_en}<br /><small className="muted">{slotLabel(s.slot)} · {s.customer_name || s.customer_code} · {s.summary} · EF {s.ef}</small></span>
+                    {!plan.frozen && ['placed', 'confirmed'].includes(s.status) && <MoveSel runs={plan.runs} value={r.driverId} onChange={(d) => act('/api/admin/plan/move', { orderId: s.id, driverId: d })} />}
+                  </div>
+                ))}
+              </div>
+            ))}
+            {plan.loadSheet.length > 0 && <LoadSheet plan={plan} />}
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
+function MoveSel({ runs, value, onChange }: { runs: any[]; value: number; onChange: (driverId: number) => void }) {
+  const { t } = useApp();
+  return (
+    <select value={value || ''} onChange={(e) => onChange(Number(e.target.value))} aria-label={t('bo_moveTo')}>
+      {!value && <option value="">{t('bo_moveTo')}</option>}
+      {runs.map((r) => <option key={r.driverId} value={r.driverId}>{r.vanNo}</option>)}
+    </select>
+  );
+}
+
+function LoadSheet({ plan }: { plan: any }) {
+  const { t, lang } = useApp();
+  return (
+    <div className="run loadsheet">
+      <h4>{t('bo_loadSheet')} · {fmtDate(lang, plan.date)}</h4>
+      {plan.runs.filter((r: any) => r.stops.length).map((r: any) => (
+        <div key={r.driverId}>
+          <b>{r.vanNo} · {r.driverName}</b>
+          <table><tbody>{plan.loadSheet.filter((l: any) => l.driver_id === r.driverId).map((l: any) => (
+            <tr key={l.product_id}><td>{l.sku}</td><td>{lang === 'ar' ? l.name_ar : l.name_en}</td><td>{l.qty}</td></tr>
+          ))}</tbody></table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------- Stock ----------
+
+export function Stock({ token }: Tok) {
+  const { t, lang } = useApp();
+  const [data, setData] = useState<any>(null);
+  const [form, setForm] = useState({ productId: 'p025', qty: 50, reason: 'production_receipt' as string, note: '' });
+  const [err, setErr] = useState('');
+  const load = async () => setData(await api('/api/admin/stock', { token }));
+  useEffect(() => { load(); }, [token]);
+  const post = async () => {
+    setErr('');
+    try { await api('/api/admin/stock/adjust', { token, body: { warehouseId: data.warehouse, ...form } }); await load(); }
+    catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  const setUpp = async (id: string, upp: number) => {
+    try { await api(`/api/admin/products/${id}`, { token, method: 'PATCH', body: { upp } }); await load(); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  if (!data) return null;
+  return (
+    <div className="bo-grid2">
+      <section className="card bo-table"><div className="tscroll">
+        <table>
+          <thead><tr><th>SKU</th><th>{t('product')}</th><th>{t('bo_onHand')}</th><th>{t('bo_reserved')}</th><th>{t('bo_available')}</th><th>{t('bo_upp')}</th><th>{t('bo_ef')}</th></tr></thead>
+          <tbody>{data.rows.map((r: any) => (
+            <tr key={r.product_id}>
+              <td>{r.sku}</td><td>{lang === 'ar' ? r.name_ar : r.name_en}</td><td>{r.on_hand}</td><td>{r.reserved}</td>
+              <td>{r.available <= 0 ? <span className="stock-out">{t('outOfStock')}</span> : r.available}</td>
+              <td><input className="tbl-input" type="number" min={1} defaultValue={r.upp} aria-label={`${r.sku} ${t('bo_upp')}`} onBlur={(e) => Number(e.target.value) !== r.upp && setUpp(r.product_id, Number(e.target.value))} /></td>
+              <td>{r.ef.toFixed(3)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div><small className="muted">EF = {data.baseUpp} / {t('bo_upp')}</small></section>
+      <section className="card">
+        <h3>{t('bo_adjust')}</h3>
+        <div className="formgrid">
+          <label>{t('product')}<select value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>{data.rows.map((r: any) => <option key={r.product_id} value={r.product_id}>{r.sku}</option>)}</select></label>
+          <label>{t('reasonCode')}<select value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })}>{STOCK_REASONS.map((r) => <option key={r} value={r}>{t(`stock_${r}` as any)}</option>)}</select></label>
+          <label>{t('bo_qty')}<input type="number" value={form.qty} onChange={(e) => setForm({ ...form, qty: Number(e.target.value) })} /></label>
+          <label>{t('notes')}<input value={form.note} maxLength={120} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
+        </div>
+        <p><button className="btn btn-sm" disabled={!form.qty} onClick={post}>{t('bo_post')}</button></p>
+        {err && <p className="err" role="alert">{err}</p>}
+        <h3>{t('bo_movements')}</h3>
+        <div className="tscroll"><table><tbody>{data.ledger.map((l: any) => (
+          <tr key={l.id}><td>{new Date(l.at).toLocaleString(lang === 'ar' ? 'ar-OM' : 'en-GB', { timeZone: 'Asia/Muscat', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>{l.sku}</td><td>{l.qty_delta > 0 ? `+${l.qty_delta}` : l.qty_delta}</td><td>{l.on_hand_after}</td><td><small className="muted">{l.kind} · {l.reason}</small></td></tr>
+        ))}</tbody></table></div>
+      </section>
+    </div>
+  );
+}
+
+// ---------- Roster ----------
+
+export function Roster({ token }: Tok) {
+  const { t, lang } = useApp();
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const load = async () => setData(await api('/api/admin/roster', { token }));
+  useEffect(() => { load(); }, [token]);
+  const off = useMemo(() => new Set((data?.off ?? []).map((o: any) => `${o.day}|${o.driver_id}|${o.slot_id}`)), [data]);
+  const stops = (day: string, d: number, s: string) => data.load.find((l: any) => l.day === day && l.driver_id === d && l.slot_id === s)?.stops ?? 0;
+  const toggle = async (day: string, driverId: number, slotId: string) => {
+    await api('/api/admin/roster', { token, body: { day, driverId, slotId, off: !off.has(`${day}|${driverId}|${slotId}`) } });
+    load();
+  };
+  const patch = async (id: number, body: object) => {
+    setErr('');
+    try { await api(`/api/admin/drivers/${id}`, { token, method: 'PATCH', body }); load(); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  if (!data) return null;
+  return (
+    <>
+      <section className="card bo-table">
+        <h3>{t('bo_trucks')}</h3>
+        <div className="tscroll"><table>
+          <thead><tr><th>{t('van')}</th><th>{t('driver')}</th><th>{t('bo_pallets')}</th><th>{t('bo_capacity')}</th><th>{t('bo_onDuty')}</th></tr></thead>
+          <tbody>{data.drivers.map((d: any) => (
+            <tr key={d.id}><td>{d.van_no}</td><td>{d.name}</td>
+              <td><input className="tbl-input" type="number" min={1} max={30} defaultValue={d.pallets} aria-label={`${d.van_no} ${t('bo_pallets')}`} onBlur={(e) => Number(e.target.value) !== d.pallets && patch(d.id, { pallets: Number(e.target.value) })} /></td>
+              <td>{d.pallets * data.baseUpp}</td>
+              <td><input type="checkbox" checked={d.active} onChange={(e) => patch(d.id, { active: e.target.checked })} aria-label={`${d.van_no} ${t('bo_onDuty')}`} style={{ width: 22, height: 22 }} /></td></tr>
+          ))}</tbody>
+        </table></div>
+        {err && <p className="err">{err}</p>}
+      </section>
+      <section className="card bo-table">
+        <h3>{t('bo_roster')}</h3>
+        <small className="muted">{t('bo_rosterHint')}</small>
+        <div className="tscroll"><table className="roster">
+          <thead>
+            <tr><th />{data.days.map((day: string) => <th key={day} colSpan={data.slots.length}>{fmtDate(lang, day)}</th>)}</tr>
+            <tr><th>{t('van')}</th>{data.days.map((day: string) => data.slots.map((s: any) => <th key={day + s.id}><small>{s.label.slice(0, 5)}</small></th>))}</tr>
+          </thead>
+          <tbody>{data.drivers.filter((d: any) => d.active).map((d: any) => (
+            <tr key={d.id}><td>{d.van_no}<br /><small className="muted">{d.name}</small></td>
+              {data.days.map((day: string) => data.slots.map((s: any) => {
+                const isOff = off.has(`${day}|${d.id}|${s.id}`);
+                const n = stops(day, d.id, s.id);
+                return <td key={day + s.id}><button className={isOff ? 'rcell off' : 'rcell'} aria-pressed={!isOff} aria-label={`${d.van_no} ${day} ${s.label}`} onClick={() => toggle(day, d.id, s.id)}>{isOff ? t('bo_offDuty').slice(0, 3) : n || '✓'}</button></td>;
+              }))}</tr>
+          ))}</tbody>
+        </table></div>
+      </section>
+    </>
+  );
+}
+
+// ---------- Customer master ----------
+
+export function Customers({ token }: Tok) {
+  const { t, lang } = useApp();
+  const [list, setList] = useState<any[]>([]);
+  const [qs, setQs] = useState('');
+  const [sel, setSel] = useState<any>(null);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const load = async () => setList(await api('/api/admin/customers', { token }));
+  useEffect(() => { load(); }, [token]);
+  const open = async (id: number) => { setMsg(''); setErr(''); setSel(await api(`/api/admin/customers/${id}`, { token })); };
+  const save = async () => {
+    setErr('');
+    const body = { name: sel.name, ctype: sel.ctype, status: sel.status, payTerms: sel.pay_terms, creditLimitBaisa: Math.round(Number(sel.credit_limit_baisa)), notes: sel.notes };
+    try {
+      if (sel.id) await api(`/api/admin/customers/${sel.id}`, { token, method: 'PATCH', body });
+      else { const r = await api('/api/admin/customers', { token, body: { ...body, phone: sel.phone } }); await open(r.id); }
+      setMsg(t('bo_saved')); load();
+    } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  const shown = list.filter((c) => !qs || `${c.name} ${c.phone} ${c.code}`.toLowerCase().includes(qs.toLowerCase()));
+  return (
+    <div className="bo-split">
+      <section className="card bo-table">
+        <div className="bo-filters"><input placeholder={t('bo_search')} aria-label={t('bo_search')} value={qs} onChange={(e) => setQs(e.target.value)} />
+          <button className="btn btn-sm" onClick={() => { setMsg(''); setSel({ phone: '', name: '', ctype: 'office', status: 'active', pay_terms: 'credit', credit_limit_baisa: 0, notes: '' }); }}>{t('bo_newCustomer')}</button></div>
+        <div className="tscroll"><table>
+          <thead><tr><th>{t('bo_code')}</th><th>{t('bo_customer')}</th><th>{t('bo_type')}</th><th>{t('bo_terms')}</th><th>{t('emptiesWithYou')}</th><th>{t('depositHeld')}</th><th>{t('walletBalance')}</th><th>{t('nav_orders')}</th><th>NetSuite</th></tr></thead>
+          <tbody>{shown.map((c) => (
+            <tr key={c.id} className={sel?.id === c.id ? 'on' : ''} onClick={() => open(c.id)}>
+              <td><button className="link" onClick={() => open(c.id)}>{c.code}</button></td>
+              <td>{c.name || '–'}<br /><small className="muted" dir="ltr">{c.phone}</small></td>
+              <td>{t(`ctype_${c.ctype}` as any)}<br /><small className="muted">{t(`cstatus_${c.status}` as any)}</small></td>
+              <td>{t(`terms_${c.pay_terms}` as any)}</td>
+              <td>{c.bottles_held}</td><td>{omr(c.deposit_baisa, lang)}</td><td>{omr(c.wallet_baisa, lang)}</td><td>{c.orders}</td>
+              <td><span className="ns-pill" title={t('nsPlaceholder')}>{t('nsPending')}</span></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      </section>
+      {sel && (
+        <section className="card bo-detail">
+          <h3>{sel.id ? sel.code : t('bo_newCustomer')}</h3>
+          <div className="formgrid">
+            {!sel.id && <label>{t('phone')}<input dir="ltr" value={sel.phone} onChange={(e) => setSel({ ...sel, phone: e.target.value })} /></label>}
+            <label>{t('yourName')}<input value={sel.name} onChange={(e) => setSel({ ...sel, name: e.target.value })} /></label>
+            <label>{t('bo_type')}<select value={sel.ctype} onChange={(e) => setSel({ ...sel, ctype: e.target.value })}>{['home', 'office', 'b2b'].map((x) => <option key={x} value={x}>{t(`ctype_${x}` as any)}</option>)}</select></label>
+            <label>{t('bo_status')}<select value={sel.status} onChange={(e) => setSel({ ...sel, status: e.target.value })}>{['active', 'on_hold', 'closed'].map((x) => <option key={x} value={x}>{t(`cstatus_${x}` as any)}</option>)}</select></label>
+            <label>{t('bo_terms')}<select value={sel.pay_terms} onChange={(e) => setSel({ ...sel, pay_terms: e.target.value })}>{['prepaid', 'cod', 'credit'].map((x) => <option key={x} value={x}>{t(`terms_${x}` as any)}</option>)}</select></label>
+            <label>{t('bo_creditLimit')}<input type="number" min={0} step={0.001} value={(sel.credit_limit_baisa / 1000).toFixed(3)} onChange={(e) => setSel({ ...sel, credit_limit_baisa: Math.round(Number(e.target.value) * 1000) })} /></label>
+          </div>
+          <label className="form">{t('notes')}<input value={sel.notes} maxLength={300} onChange={(e) => setSel({ ...sel, notes: e.target.value })} /></label>
+          {sel.id && <>
+            <p className="muted">{t('bo_source')}: {sel.source} · <span dir="ltr">{sel.phone}</span><br />{t('bo_nsId')}: <span className="ns-pill" title={t('nsPlaceholder')}>{t('nsPending')}</span></p>
+            <div className="sumrow"><span>{t('walletBalance')}</span><span>{omr(sel.wallet_baisa, lang)}</span></div>
+            <div className="sumrow"><span>{t('depositHeld')}</span><span>{omr(sel.deposit_baisa, lang)}</span></div>
+            <div className="sumrow"><span>{t('emptiesWithYou')}</span><span>{sel.bottles_held}</span></div>
+            {sel.addresses.map((a: any) => <p key={a.id} className="muted">📍 {a.label} · {a.area_en} · {a.building}</p>)}
+          </>}
+          <button className="btn btn-sm" onClick={save}>{t('save')}</button>
+          {msg && <p className="ok" role="status">{msg}</p>}
+          {err && <p className="err" role="alert">{err}</p>}
+        </section>
+      )}
+    </div>
+  );
+}
+
+// ---------- Settings: warehouse pin, slots, planning rules ----------
+
+export function Settings({ token }: Tok) {
+  const { t, lang } = useApp();
+  const [wh, setWh] = useState<any>(null);
+  const [slots, setSlots] = useState<any[]>([]);
+  const [cfg, setCfg] = useState<Record<string, number> | null>(null);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api('/api/admin/warehouses', { token }).then((w) => setWh(w[0]));
+    api('/api/admin/slots', { token }).then(setSlots);
+    api('/api/admin/settings', { token }).then(setCfg);
+  }, [token]);
+  const run = async (fn: () => Promise<void>) => { setMsg(''); setErr(''); try { await fn(); setMsg(t('bo_saved')); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } };
+  const toMin = (v: string) => { const [h, m] = v.split(':').map(Number); return h * 60 + (m || 0); };
+  const keys = ['baseUpp', 'serviceMin', 'serviceMax', 'maxShiftMin', 'roadFactor', 'urbanKmh', 'highwayKmh', 'urbanKm', 'horizonDays', 'cutoffMin', 'fewLeft'];
+  return (
+    <div className="bo-grid2">
+      {wh && (
+        <section className="card">
+          <h3>{t('bo_warehouse')}</h3>
+          <div className="formgrid">
+            <label>EN<input value={wh.name_en} onChange={(e) => setWh({ ...wh, name_en: e.target.value })} /></label>
+            <label>AR<input dir="rtl" value={wh.name_ar} onChange={(e) => setWh({ ...wh, name_ar: e.target.value })} /></label>
+          </div>
+          <p className="hint">{t('bo_pinHint')}</p>
+          <MapPicker value={{ lat: wh.lat, lng: wh.lng }} onChange={(p) => setWh({ ...wh, lat: p.lat, lng: p.lng })} height={320} />
+          <p className="muted" dir="ltr">{wh.lat.toFixed(6)}, {wh.lng.toFixed(6)}</p>
+          <button className="btn btn-sm" onClick={() => run(async () => { setWh(await api(`/api/admin/warehouses/${wh.id}`, { token, method: 'PATCH', body: { nameEn: wh.name_en, nameAr: wh.name_ar, lat: wh.lat, lng: wh.lng } })); })}>{t('save')}</button>
+        </section>
+      )}
+      <section className="card">
+        <h3>{t('bo_slots')}</h3>
+        <table><thead><tr><th>{t('bo_slot')}</th><th>{t('bo_slotStart')}</th><th>{t('bo_slotEnd')}</th><th>{t('active')}</th></tr></thead>
+          <tbody>{slots.map((s, i) => (
+            <tr key={s.id}><td>{s.id.toUpperCase()}</td>
+              <td><input type="time" step={1800} value={hhmm(s.start_min)} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, start_min: toMin(e.target.value) } : x)))} aria-label={`${s.id} ${t('bo_slotStart')}`} /></td>
+              <td><input type="time" step={1800} value={hhmm(s.end_min)} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, end_min: toMin(e.target.value) } : x)))} aria-label={`${s.id} ${t('bo_slotEnd')}`} /></td>
+              <td><input type="checkbox" checked={s.active} style={{ width: 22, height: 22 }} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, active: e.target.checked } : x)))} aria-label={`${s.id} ${t('active')}`} /></td></tr>
+          ))}</tbody></table>
+        <p className="row">
+          {slots.length < 6 && <button className="btn btn-ghost btn-sm" onClick={() => setSlots([...slots, { id: `s${slots.length + 1}`, start_min: 20 * 60, end_min: 22 * 60, active: false }])}>+ {t('bo_slot')}</button>}
+          <button className="btn btn-sm" onClick={() => run(async () => { setSlots(await api('/api/admin/slots', { token, method: 'PUT', body: slots.map((s) => ({ id: s.id, startMin: s.start_min, endMin: s.end_min, active: s.active })) })); })}>{t('save')}</button>
+        </p>
+        {cfg && <>
+          <h3>{t('bo_planningRules')}</h3>
+          <div className="formgrid">{keys.map((k) => (
+            <label key={k}>{t(`set_${k}` as any)}<input type="number" step={k === 'roadFactor' ? 0.05 : 1} value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: Number(e.target.value) })} /></label>
+          ))}</div>
+          <p><button className="btn btn-sm" onClick={() => run(async () => { setCfg(await api('/api/admin/settings', { token, method: 'PUT', body: cfg })); })}>{t('save')}</button></p>
+          <small className="muted">{t('bo_travelNote')}</small>
+        </>}
+        {msg && <p className="ok" role="status">{msg}</p>}
+        {err && <p className="err" role="alert">{err}</p>}
+      </section>
+    </div>
+  );
+}

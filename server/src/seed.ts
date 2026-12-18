@@ -22,38 +22,57 @@ export const areas = [
 
 export const products = [
   {
-    id: 'r189', sku: 'BZ-189-RET', category: 'gallon', kind: 'returnable', pack: 1, sub: true, deposit: DEMO_DEPOSIT,
+    id: 'r189', upp: 32, sku: 'BZ-189-RET', category: 'gallon', kind: 'returnable', pack: 1, sub: true, deposit: DEMO_DEPOSIT,
     en: '18.9L returnable', ar: '١٨٫٩ لتر قابلة للإرجاع',
     den: '5 gallon. Refundable deposit on your first bottle, then swap empties with the driver.',
     dar: '٥ جالون. تأمين مسترد على أول قارورة، ثم استبدل الفارغة مع السائق.',
   },
   {
-    id: 'd189', sku: 'BZ-189-DIS', category: 'gallon', kind: 'disposable', pack: 1, sub: true, deposit: 0,
+    id: 'd189', upp: 32, sku: 'BZ-189-DIS', category: 'gallon', kind: 'disposable', pack: 1, sub: true, deposit: 0,
     en: '18.9L disposable', ar: '١٨٫٩ لتر للاستخدام مرة واحدة',
     den: '5 gallon. No deposit, nothing to return. Lightweight and recyclable.',
     dar: '٥ جالون. بدون تأمين ولا حاجة للإرجاع. خفيفة وقابلة لإعادة التدوير.',
   },
   {
-    id: 'b12', sku: 'BZ-12L', category: 'bottle', kind: 'standard', pack: 1, sub: false, deposit: 0,
+    id: 'b12', upp: 60, sku: 'BZ-12L', category: 'bottle', kind: 'standard', pack: 1, sub: false, deposit: 0,
     en: '12L bottle', ar: 'قارورة ١٢ لتر', den: 'Single bottle with handle.', dar: 'قارورة واحدة بمقبض.',
   },
   {
-    id: 'p15', sku: 'BZ-1500x6', category: 'pack', kind: 'standard', pack: 6, sub: false, deposit: 0,
+    id: 'p15', upp: 110, sku: 'BZ-1500x6', category: 'pack', kind: 'standard', pack: 6, sub: false, deposit: 0,
     en: '1.5L bottles', ar: 'قوارير ١٫٥ لتر', den: 'Pack of 6.', dar: 'عبوة من ٦.',
   },
   {
-    id: 'p10', sku: 'BZ-1000x12', category: 'pack', kind: 'standard', pack: 12, sub: false, deposit: 0,
+    id: 'p10', upp: 84, sku: 'BZ-1000x12', category: 'pack', kind: 'standard', pack: 12, sub: false, deposit: 0,
     en: '1.0L bottles', ar: 'قوارير ١ لتر', den: 'Pack of 12.', dar: 'عبوة من ١٢.',
   },
   {
-    id: 'p05', sku: 'BZ-500x24', category: 'pack', kind: 'standard', pack: 24, sub: false, deposit: 0,
+    id: 'p05', upp: 98, sku: 'BZ-500x24', category: 'pack', kind: 'standard', pack: 24, sub: false, deposit: 0,
     en: '500ml bottles', ar: 'قوارير ٥٠٠ مل', den: 'Pack of 24.', dar: 'عبوة من ٢٤.',
   },
   {
-    id: 'p025', sku: 'BZ-250x30', category: 'pack', kind: 'standard', pack: 30, sub: false, deposit: 0,
+    id: 'p025', upp: 132, sku: 'BZ-250x30', category: 'pack', kind: 'standard', pack: 30, sub: false, deposit: 0,
     en: '250ml bottles', ar: 'قوارير ٢٥٠ مل', den: 'Pack of 30.', dar: 'عبوة من ٣٠.',
   },
 ];
+
+export const WAREHOUSE = { id: 'rumais', en: 'Rumais warehouse', ar: 'مستودع الرميس', lat: 23.680015, lng: 58.034456 };
+
+// Opening stock. 250ml is deliberately out of stock and 12L low, to show stock-out blocking.
+const OPENING_STOCK: Record<string, number> = { r189: 600, d189: 400, b12: 6, p15: 300, p10: 300, p05: 300, p025: 0 };
+
+export const SLOTS = [
+  { id: 's1', start: 8 * 60, end: 12 * 60 },
+  { id: 's2', start: 12 * 60, end: 16 * 60 },
+  { id: 's3', start: 16 * 60, end: 20 * 60 },
+];
+
+export const DEFAULT_SETTINGS: Record<string, number> = {
+  baseUpp: 165, // EF base: units of the base product per pallet
+  serviceMin: 15, serviceMax: 20,
+  roadFactor: 1.35, urbanKmh: 30, highwayKmh: 80, urbanKm: 10,
+  maxShiftMin: 600, // driver's day, warehouse to warehouse
+  horizonDays: 7, cutoffMin: 120, fewLeft: 3,
+};
 
 const drivers = [
   { name: 'Salim (demo)', phone: '+968 9000 1001', van: 'VAN-01', route: 'MCT-01' },
@@ -72,8 +91,8 @@ export async function migrate() {
 
 export async function seed(reset = false) {
   if (reset) {
-    await pool.query(`drop table if exists bottle_ledger, wallet_ledger, order_events, order_items, orders,
-      subscriptions, drivers, sessions, addresses, customers, products, areas cascade`);
+    await pool.query(`drop table if exists plan_freeze, driver_off, settings, slot_templates, stock_ledger, stock, bottle_ledger, wallet_ledger, order_events, order_items, orders,
+      subscriptions, drivers, warehouses, sessions, addresses, customers, products, areas cascade`);
   }
   await migrate();
   await tx(async (c) => {
@@ -87,12 +106,30 @@ export async function seed(reset = false) {
     let sort = 0;
     for (const p of products) {
       await c.query(
-        `insert into products (id,sku,name_en,name_ar,desc_en,desc_ar,category,kind,pack_qty,price_baisa,deposit_baisa,subscribable,sort)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        `insert into products (id,sku,name_en,name_ar,desc_en,desc_ar,category,kind,pack_qty,price_baisa,deposit_baisa,subscribable,sort,upp)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
          on conflict (id) do update set sku=$2,name_en=$3,name_ar=$4,desc_en=$5,desc_ar=$6,category=$7,kind=$8,
-           pack_qty=$9,price_baisa=$10,deposit_baisa=$11,subscribable=$12,sort=$13`,
-        [p.id, p.sku, p.en, p.ar, p.den, p.dar, p.category, p.kind, p.pack, DEMO_PRICE, p.deposit, p.sub, sort++],
+           pack_qty=$9,price_baisa=$10,deposit_baisa=$11,subscribable=$12,sort=$13,upp=$14`,
+        [p.id, p.sku, p.en, p.ar, p.den, p.dar, p.category, p.kind, p.pack, DEMO_PRICE, p.deposit, p.sub, sort++, p.upp],
       );
+    }
+    // The warehouse pin is editable in the back office, so only insert it once.
+    await c.query(`insert into warehouses (id,name_en,name_ar,lat,lng) values ($1,$2,$3,$4,$5) on conflict (id) do nothing`,
+      [WAREHOUSE.id, WAREHOUSE.en, WAREHOUSE.ar, WAREHOUSE.lat, WAREHOUSE.lng]);
+    for (const p of products) {
+      const r = await q(c, `insert into stock (warehouse_id,product_id,on_hand) values ($1,$2,$3) on conflict do nothing returning on_hand`,
+        [WAREHOUSE.id, p.id, OPENING_STOCK[p.id] ?? 0]);
+      if (r.length && r[0].on_hand > 0) {
+        await c.query(`insert into stock_ledger (warehouse_id,product_id,qty_delta,on_hand_after,kind,reason) values ($1,$2,$3,$3,'receipt','Opening demo stock')`,
+          [WAREHOUSE.id, p.id, r[0].on_hand]);
+      }
+    }
+    let sortSlot = 0;
+    for (const sl of SLOTS) {
+      await c.query(`insert into slot_templates (id,start_min,end_min,sort) values ($1,$2,$3,$4) on conflict (id) do nothing`, [sl.id, sl.start, sl.end, sortSlot++]);
+    }
+    for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+      await c.query(`insert into settings (key,value) values ($1,$2) on conflict (key) do nothing`, [k, JSON.stringify(v)]);
     }
     const haveDrivers = await q(c, 'select 1 from drivers limit 1');
     if (!haveDrivers.length) {
@@ -102,6 +139,7 @@ export async function seed(reset = false) {
     } else {
       for (const d of drivers) await c.query('update drivers set van_no=$1 where route_code=$2', [d.van, d.route]);
     }
+    await c.query('update drivers set warehouse_id=$1 where warehouse_id is null', [WAREHOUSE.id]);
     const demo = await q(c, 'select id from customers where phone=$1', [DEMO_PHONE]);
     if (!demo.length) {
       const [cu] = await q(c,
@@ -111,6 +149,7 @@ export async function seed(reset = false) {
       await c.query(`insert into wallet_ledger (customer_id,kind,amount_baisa,balance_after,ref) values ($1,'topup',5000,5000,'Opening demo balance')`, [cu.id]);
       await c.query(`insert into bottle_ledger (customer_id,bottles_delta,deposit_delta,bottles_after,deposit_after,note) values ($1,6,6000,6,6000,'Opening demo balance')`, [cu.id]);
     }
+    await c.query(`update customers set code = 'BRZ-C-' || lpad(id::text, 6, '0') where code is null`);
   });
 }
 
