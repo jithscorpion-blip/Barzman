@@ -83,6 +83,22 @@ EXPO_PUBLIC_API_URL=https://barzman-demo.onrender.com npx expo start
 
 Demo run: in the back office open **Planning**, pick a day, press "Demo: add 12 sample orders", then **Freeze**. On the phone sign in with the van shown on the board (e.g. `VAN-02`, PIN 1234), pick the same day, do the load check, **Start route** and allow location. The van now moves on the planning map, and a customer of that van sees it live under their order. GPS is sent while the app is open (background tracking needs a store build and is the next step).
 
+### Send the Android app to someone (APK, no Play Store)
+
+From the laptop, once (Expo account `jithin_scorp`):
+
+```powershell
+cd Barzman\mobile
+npm ci
+npx eas-cli@latest login
+npx eas-cli@latest init          # first time only: links the app to an EAS project
+npx eas-cli@latest build -p android --profile preview
+```
+
+The build runs on Expo's servers (about 10 to 20 minutes) and ends with a link to the `.apk`. Send that link; on the Android phone open it, download, allow "Install unknown apps" for the browser, install. The `preview` profile points the app at the hosted demo. The driver app builds the same way from `driver\`.
+
+Without a Google Maps API key in `app.json`, Android builds show a simple tile map (tap to move the pin) instead of Google Maps. Add `android.config.googleMaps.apiKey` to get the full native map.
+
 For a TestFlight / installable Android build, set the hosted URL in `mobile/eas.json` and run `npx eas-cli@latest build --profile preview` (Android APK) or `--profile testflight` (iOS, needs an Apple Developer account).
 
 ## Hosting (cheap)

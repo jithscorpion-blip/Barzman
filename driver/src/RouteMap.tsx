@@ -1,9 +1,15 @@
 // Native map (Apple Maps on iOS, Google Maps on Android): warehouse, numbered stops and the road line.
 // A standalone Android build needs a Google Maps key in app.json (android.config.googleMaps.apiKey).
 import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
+import Constants from 'expo-constants';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { colors, T, type Day } from './core';
+import { RouteMap as RouteList } from './RouteMap.web';
+
+// An Android build without a Google Maps key cannot start the native map (Expo Go has its own key).
+const nativeMapOk = Platform.OS !== 'android' || Constants.executionEnvironment === 'storeClient'
+  || !!(Constants.expoConfig?.android?.config?.googleMaps?.apiKey);
 
 type P = { latitude: number; longitude: number };
 
@@ -19,7 +25,11 @@ async function roadLine(pts: P[], token: string | null): Promise<P[]> {
   } catch { return pts; }
 }
 
-export function RouteMap({ day, me, height = 260 }: { day: Day; me?: P | null; height?: number }) {
+export function RouteMap(props: { day: Day; me?: P | null; height?: number }) {
+  return nativeMapOk ? <NativeRouteMap {...props} /> : <RouteList {...props} />;
+}
+
+function NativeRouteMap({ day, me, height = 260 }: { day: Day; me?: P | null; height?: number }) {
   const wh = { latitude: day.warehouse.lat, longitude: day.warehouse.lng };
   const stops = day.stops.map((x) => ({ latitude: x.lat, longitude: x.lng }));
   const pts = useMemo(() => [me ?? wh, ...stops, wh], [JSON.stringify(stops), me?.latitude, me?.longitude]);
