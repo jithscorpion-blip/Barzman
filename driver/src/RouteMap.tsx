@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import Constants from 'expo-constants';
-import MapView, { Marker, Polyline } from 'react-native-maps';
 import { colors, T, type Day } from './core';
 import { RouteMap as RouteList } from './RouteMap.web';
 
@@ -25,8 +24,11 @@ async function roadLine(pts: P[], token: string | null): Promise<P[]> {
   } catch { return pts; }
 }
 
+// Loaded only where the native map exists (it is left out of Android builds without a key).
+const Maps: typeof import('react-native-maps') | null = nativeMapOk ? require('react-native-maps') : null;
+
 export function RouteMap(props: { day: Day; me?: P | null; height?: number }) {
-  return nativeMapOk ? <NativeRouteMap {...props} /> : <RouteList {...props} />;
+  return Maps ? <NativeRouteMap {...props} /> : <RouteList {...props} />;
 }
 
 function NativeRouteMap({ day, me, height = 260 }: { day: Day; me?: P | null; height?: number }) {
@@ -35,6 +37,7 @@ function NativeRouteMap({ day, me, height = 260 }: { day: Day; me?: P | null; he
   const pts = useMemo(() => [me ?? wh, ...stops, wh], [JSON.stringify(stops), me?.latitude, me?.longitude]);
   const [line, setLine] = useState<P[]>(pts);
   useEffect(() => { let on = true; roadLine(pts, day.mapboxToken).then((l) => on && setLine(l)); return () => { on = false; }; }, [pts, day.mapboxToken]);
+  const { default: MapView, Marker, Polyline } = Maps!;
   const all = [wh, ...stops, ...(me ? [me] : [])];
   const lat = all.map((p) => p.latitude), lng = all.map((p) => p.longitude);
   const region = {
