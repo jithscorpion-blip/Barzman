@@ -19,15 +19,15 @@ export function MapPicker({ value, onChange, height = 300 }: { value: Pin; onCha
   const offX = (x - tx) * size, offY = (y - ty) * size;
   const tiles = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ dx, dy })));
   return (
-    <Pressable onPress={() => onChange({ lat: value.lat + 0.0003, lng: value.lng })} style={{ height, borderRadius: 14, overflow: 'hidden', backgroundColor: '#E3EEF7' }}>
+    <Pressable onPress={() => onChange({ lat: value.lat + 0.0003, lng: value.lng })} style={{ height, borderRadius: 14, overflow: 'hidden', backgroundColor: '#E9EFF5' }}>
       <View style={{ position: 'absolute', left: '50%', top: height / 2 }}>
         {tiles.map(({ dx, dy }) => (
           <Image key={`${dx}${dy}`} source={{ uri: `https://tile.openstreetmap.org/${z}/${tx + dx}/${ty + dy}.png` }}
             style={{ position: 'absolute', width: size, height: size, left: dx * size - offX, top: dy * size - offY }} />
         ))}
         <View style={{ position: 'absolute', left: -14, top: -38, width: 28, height: 38, alignItems: 'center' }}>
-          <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#0A7BC2', borderWidth: 3, borderColor: '#fff' }} />
-          <View style={{ width: 4, height: 10, backgroundColor: '#0A7BC2' }} />
+          <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#0077C8', borderWidth: 3, borderColor: '#fff' }} />
+          <View style={{ width: 4, height: 10, backgroundColor: '#0077C8' }} />
         </View>
       </View>
     </Pressable>

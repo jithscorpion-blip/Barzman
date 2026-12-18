@@ -10,6 +10,10 @@ Built for the presentation to Barzman management. **Dummy data and test payments
 | Customer app (iOS + Android) | `mobile/` | Expo SDK 58, React Native, TypeScript |
 | Copy (EN/AR) and formatting shared by web and app | `shared/` | TypeScript |
 
+## Design rules
+
+Read `CLAUDE.md` (rules for every change) and `design-system/consumer/MASTER.md` (colour, type, components) before building UI.
+
 ## What the demo covers
 
 - **Catalogue**: 18.9L returnable, 18.9L disposable, 12L, 1.5L ×6, 1.0L ×12, 500ml ×24, 250ml ×30. Every price is OMR 1.000 (demo).

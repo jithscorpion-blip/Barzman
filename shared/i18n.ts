@@ -85,6 +85,11 @@ const en = {
   openInMaps: 'Open in Maps', noPin: 'No map pin', choose: 'Choose',
   err_outside_area: 'That location is outside our delivery areas.', err_address_in_use: 'This address has an open order or subscription.',
   err_too_many_addresses: 'You can save up to 10 addresses.', err_area_required: 'Set a pin on the map first.',
+  vatIncluded: 'Includes VAT 5%', depositNoVat: 'Bottle deposit (refundable, not subject to VAT)', einvoiceQr: 'E-invoice QR (issued after go-live)',
+  nsPending: 'NetSuite: Pending', nsPlaceholder: 'Placeholder: NetSuite is not connected in this demo', reasonCode: 'Reason',
+  reason_not_home: 'Customer not at home', reason_wrong_address: 'Wrong or unclear address', reason_refused: 'Customer refused delivery',
+  reason_van_issue: 'Van breakdown or delay', reason_out_of_stock: 'Out of stock on van', reason_customer_request: 'Customer asked to cancel',
+  reason_duplicate: 'Duplicate order', reason_payment: 'Payment problem', err_reason_required: 'Pick a reason first.',
 };
 
 export type Key = keyof typeof en;
@@ -163,6 +168,11 @@ const ar: Record<Key, string> = {
   openInMaps: 'افتح في الخرائط', noPin: 'بدون موقع على الخريطة', choose: 'اختر',
   err_outside_area: 'هذا الموقع خارج مناطق التوصيل.', err_address_in_use: 'لهذا العنوان طلب أو اشتراك مفتوح.',
   err_too_many_addresses: 'يمكنك حفظ حتى ١٠ عناوين.', err_area_required: 'حدد الموقع على الخريطة أولاً.',
+  vatIncluded: 'شامل ضريبة القيمة المضافة ٥٪', depositNoVat: 'تأمين القوارير (مسترد، غير خاضع للضريبة)', einvoiceQr: 'رمز الفاتورة الإلكترونية (يصدر بعد التشغيل)',
+  nsPending: 'NetSuite: معلق', nsPlaceholder: 'عنصر مؤقت: NetSuite غير مربوط في هذا العرض', reasonCode: 'السبب',
+  reason_not_home: 'العميل غير موجود', reason_wrong_address: 'عنوان خاطئ أو غير واضح', reason_refused: 'العميل رفض الاستلام',
+  reason_van_issue: 'عطل أو تأخير الشاحنة', reason_out_of_stock: 'نفاد المخزون في الشاحنة', reason_customer_request: 'العميل طلب الإلغاء',
+  reason_duplicate: 'طلب مكرر', reason_payment: 'مشكلة في الدفع', err_reason_required: 'اختر السبب أولاً.',
 };
 
 const dict: Record<Lang, Record<Key, string>> = { en, ar };
@@ -207,3 +217,12 @@ export function errorText(lang: Lang, code?: string): string {
   const k = `err_${code}` as Key;
   return k in en ? t(lang, k) : t(lang, 'err_generic');
 }
+
+/** Prices are VAT-inclusive at 5% (Oman). VAT part of a gross amount, in baisa. */
+export const VAT_RATE = 0.05;
+export function vatOf(grossBaisa: number): number {
+  return Math.round((grossBaisa * VAT_RATE) / (1 + VAT_RATE));
+}
+
+export const FAIL_REASONS = ['not_home', 'wrong_address', 'refused', 'van_issue', 'out_of_stock'] as const;
+export const CANCEL_REASONS = ['customer_request', 'duplicate', 'payment', 'out_of_stock', 'wrong_address'] as const;

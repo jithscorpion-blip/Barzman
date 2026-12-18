@@ -12,6 +12,7 @@ export const areas = [
   { id: 'qurum', lat: 23.614, lng: 58.478, en: 'Qurum', ar: 'القرم', route: 'MCT-01', days: [0, 3], slots: ['09:00-12:00', '16:00-19:00'] },
   { id: 'ghubra', lat: 23.594, lng: 58.395, en: 'Al Ghubra', ar: 'الغبرة', route: 'MCT-02', days: [1, 4], slots: ['09:00-12:00', '16:00-19:00'] },
   { id: 'bausher', lat: 23.56, lng: 58.405, en: 'Bausher', ar: 'بوشر', route: 'MCT-02', days: [1, 4], slots: ['09:00-12:00', '16:00-19:00'] },
+  { id: 'maabilah', lat: 23.6450, lng: 58.1250, en: 'Al Maabilah', ar: 'المعبيلة', route: 'MCT-03', days: [2, 5], slots: ['09:00-12:00', '16:00-19:00'] },
   { id: 'mawaleh', lat: 23.585, lng: 58.27, en: 'Al Mawaleh', ar: 'الموالح', route: 'MCT-03', days: [2, 5], slots: ['09:00-12:00', '16:00-19:00'] },
   { id: 'seeb', lat: 23.67, lng: 58.19, en: 'Seeb', ar: 'السيب', route: 'MCT-03', days: [2, 5], slots: ['09:00-12:00', '16:00-19:00'] },
   { id: 'ruwi', lat: 23.598, lng: 58.545, en: 'Ruwi', ar: 'روي', route: 'MCT-04', days: [0, 2, 4], slots: ['08:00-11:00', '15:00-18:00'] },
@@ -55,12 +56,12 @@ export const products = [
 ];
 
 const drivers = [
-  { name: 'Salim (demo)', phone: '+968 9000 1001', van: 'VAN-101', route: 'MCT-01' },
-  { name: 'Imran (demo)', phone: '+968 9000 1002', van: 'VAN-102', route: 'MCT-02' },
-  { name: 'Hamed (demo)', phone: '+968 9000 1003', van: 'VAN-103', route: 'MCT-03' },
-  { name: 'Faisal (demo)', phone: '+968 9000 1004', van: 'VAN-104', route: 'MCT-04' },
-  { name: 'Yousuf (demo)', phone: '+968 9000 1005', van: 'VAN-201', route: 'BAT-01' },
-  { name: 'Nasser (demo)', phone: '+968 9000 1006', van: 'VAN-301', route: 'SOH-01' },
+  { name: 'Salim (demo)', phone: '+968 9000 1001', van: 'VAN-01', route: 'MCT-01' },
+  { name: 'Imran (demo)', phone: '+968 9000 1002', van: 'VAN-02', route: 'MCT-02' },
+  { name: 'Hamed (demo)', phone: '+968 9000 1003', van: 'VAN-03', route: 'MCT-03' },
+  { name: 'Faisal (demo)', phone: '+968 9000 1004', van: 'VAN-04', route: 'MCT-04' },
+  { name: 'Yousuf (demo)', phone: '+968 9000 1005', van: 'VAN-05', route: 'BAT-01' },
+  { name: 'Nasser (demo)', phone: '+968 9000 1006', van: 'VAN-06', route: 'SOH-01' },
 ];
 
 export const DEMO_PHONE = '+96890000001';
@@ -98,6 +99,8 @@ export async function seed(reset = false) {
       for (const d of drivers) {
         await c.query('insert into drivers (name,phone,van_no,route_code) values ($1,$2,$3,$4)', [d.name, d.phone, d.van, d.route]);
       }
+    } else {
+      for (const d of drivers) await c.query('update drivers set van_no=$1 where route_code=$2', [d.van, d.route]);
     }
     const demo = await q(c, 'select id from customers where phone=$1', [DEMO_PHONE]);
     if (!demo.length) {

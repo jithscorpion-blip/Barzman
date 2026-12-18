@@ -103,14 +103,14 @@ export function TrackMap({ progress }: { progress: number }) {
   const path = 'M 60 300 L 60 210 L 160 210 L 160 120 L 300 120 L 300 60 L 420 60';
   return (
     <svg viewBox="0 0 480 340" className="tmap" role="img" aria-label="Van position on route">
-      <rect width="480" height="340" fill="#E3EEF7" />
+      <rect width="480" height="340" fill="var(--map-ground)" />
       {[40, 150, 260].map((y) => <rect key={y} x="0" y={y} width="480" height="18" fill="#fff" />)}
       {[30, 140, 280, 400].map((x) => <rect key={x} x={x} y="0" width="18" height="340" fill="#fff" />)}
-      <rect x="190" y="175" width="70" height="60" rx="6" fill="#CFE2F1" />
-      <rect x="330" y="180" width="110" height="70" rx="6" fill="#CFE2F1" />
-      <path d={path} fill="none" stroke="#0A7BC2" strokeWidth="5" strokeDasharray="2 10" strokeLinecap="round" />
-      <path id="route" d={path} fill="none" stroke="#0A7BC2" strokeWidth="5" pathLength={1} strokeDasharray={`${progress} 1`} strokeLinecap="round" />
-      <circle cx="420" cy="60" r="11" fill="#0A7BC2" stroke="#fff" strokeWidth="4" />
+      <rect x="190" y="175" width="70" height="60" rx="6" fill="var(--map-block)" />
+      <rect x="330" y="180" width="110" height="70" rx="6" fill="var(--map-block)" />
+      <path d={path} fill="none" stroke="var(--azure)" strokeWidth="5" strokeDasharray="2 10" strokeLinecap="round" />
+      <path id="route" d={path} fill="none" stroke="var(--azure)" strokeWidth="5" pathLength={1} strokeDasharray={`${progress} 1`} strokeLinecap="round" />
+      <circle cx="420" cy="60" r="11" fill="var(--azure)" stroke="#fff" strokeWidth="4" />
       <VanDot progress={progress} path={path} />
     </svg>
   );
@@ -130,7 +130,7 @@ function VanDot({ progress, path }: { progress: number; path: string }) {
   }
   return (
     <g transform={`translate(${x} ${y})`}>
-      <circle r="18" fill="#0A7BC2" stroke="#fff" strokeWidth="4" />
+      <circle r="18" fill="var(--azure)" stroke="#fff" strokeWidth="4" />
       <rect x="-8" y="-5" width="16" height="10" rx="2" fill="#fff" />
     </g>
   );

@@ -4,7 +4,7 @@ import { useApp } from '../state';
 import { api, ApiErr, type Quote } from '../api';
 import { ProductCard, StatusBadge, Stepper, Timeline, TrackMap } from '../components';
 import { AddressBook } from '../address';
-import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel } from '../../../shared/i18n';
+import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, vatOf } from '../../../shared/i18n';
 
 export function Home() {
   const { t, lang, products, areas, name } = useApp();
@@ -207,7 +207,8 @@ export function Checkout() {
         {token && quote && (
           <aside className="card co-sum">
             <div className="sumrow"><span>{t('goods')}</span><span>{omr(quote.goods_baisa, lang)}</span></div>
-            {quote.deposit_baisa > 0 && <div className="sumrow"><span>{t('deposit')}</span><span>{omr(quote.deposit_baisa, lang)}</span></div>}
+            <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(quote.goods_baisa), lang)}</span></div>
+            {quote.deposit_baisa > 0 && <div className="sumrow"><span>{t('depositNoVat')}</span><span>{omr(quote.deposit_baisa, lang)}</span></div>}
             <div className="sumrow total"><span>{t('total')}</span><span>{omr(quote.total_baisa, lang)}</span></div>
             {quote.empties_expected > 0 && <p className="hint">♻ {t('swapNote', { e: quote.empties_expected })}</p>}
             {quote.new_bottles > 0 && <p className="hint">{t('depositNote', { n: quote.new_bottles })}</p>}
@@ -367,9 +368,13 @@ export function OrderDetail() {
       </div>
       <div className="card">
         {o.items.map((i: any) => <div key={i.id} className="sumrow"><span>{lang === 'ar' ? i.name_ar : i.name_en} × {i.qty}</span><span>{omr(i.line_baisa, lang)}</span></div>)}
-        {o.deposit_baisa > 0 && <div className="sumrow"><span>{t('deposit')}</span><span>{omr(o.deposit_baisa, lang)}</span></div>}
+        <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(o.goods_baisa), lang)}</span></div>
+        {o.deposit_baisa > 0 && <div className="sumrow"><span>{t('depositNoVat')}</span><span>{omr(o.deposit_baisa, lang)}</span></div>}
         <div className="sumrow total"><span>{t('total')}</span><span>{omr(o.total_baisa, lang)}</span></div>
-        <small className="muted">{t(o.payment_method)}{o.card_last4 ? ` ••${o.card_last4}` : ''} · {t(`pay_${o.payment_status}` as any)}</small>
+        <div className="receipt-foot">
+          <div className="qr-ph" aria-label={t('einvoiceQr')}>QR<br />{t('einvoiceQr')}</div>
+          <small className="muted">#{o.number}<br />{t(o.payment_method)}{o.card_last4 ? ` ••${o.card_last4}` : ''} · {t(`pay_${o.payment_status}` as any)}</small>
+        </div>
         {(o.status === 'placed' || o.status === 'confirmed') && <div><button className="btn btn-ghost" onClick={cancel}>{t('cancelOrder')}</button></div>}
       </div>
     </div>
