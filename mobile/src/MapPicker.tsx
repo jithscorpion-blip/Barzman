@@ -20,7 +20,7 @@ export function MapPicker({ value, onChange, height = 300 }: { value: Pin; onCha
     >
       <Marker
         draggable
-        pinColor="#0A7BC2"
+        pinColor="#0077C8"
         coordinate={{ latitude: value.lat, longitude: value.lng }}
         onDragEnd={(e) => onChange({ lat: e.nativeEvent.coordinate.latitude, lng: e.nativeEvent.coordinate.longitude })}
       />

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type TextProps, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type TextProps, type ViewStyle } from 'react-native';
 import { t as tt, type Key, type Lang } from '../../shared/i18n';
 
 // ---------- API ----------
@@ -95,7 +95,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 }
 
 // ---------- Design primitives ----------
-export const colors = { azure: '#0A7BC2', navy: '#0B2545', ice: '#EEF5FB', line: '#D8E6F2', muted: '#52657a', white: '#fff', ok: '#1d7a46', err: '#b3261e' };
+// Tokens: design-system/consumer/MASTER.md
+export const colors = {
+  azure: '#0077C8', azureDark: '#00609F', navy: '#0B2239', ice: '#F4F7FA', tint: '#E8F2FA',
+  line: '#E2E8F0', lineStrong: '#CBD5E1', muted: '#4A5D72', white: '#fff', ok: '#1d7a46', okTint: '#E7F5EC',
+  err: '#b3261e', warn: '#8A5A00', warnTint: '#FFF4DB', mapGround: '#E9EFF5', mapBlock: '#D6E2EE',
+};
 
 type W = 'regular' | 'semibold' | 'bold';
 export function T({ head, w = 'regular', size = 15, color = colors.navy, style, ...rest }: TextProps & { head?: boolean; w?: W; size?: number; color?: string }) {
@@ -103,7 +108,7 @@ export function T({ head, w = 'regular', size = 15, color = colors.navy, style, 
   const fontFamily = rtl
     ? { regular: 'IBMPlexSansArabic_400Regular', semibold: 'IBMPlexSansArabic_600SemiBold', bold: 'IBMPlexSansArabic_700Bold' }[w]
     : head ? 'SpaceGrotesk_700Bold' : { regular: 'Inter_400Regular', semibold: 'Inter_600SemiBold', bold: 'Inter_700Bold' }[w];
-  return <Text {...rest} style={[{ fontFamily, fontSize: size, color, textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' }, style]} />;
+  return <Text {...rest} style={[{ fontFamily, fontSize: size, color, textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr', fontVariant: ['tabular-nums'] }, style]} />;
 }
 
 /** A row that flips for Arabic. */
@@ -117,7 +122,7 @@ export function Btn({ title, onPress, kind = 'primary', small, disabled, style }
   const fg = kind === 'primary' ? colors.white : colors.azure;
   return (
     <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
-      style={({ pressed }) => [{ backgroundColor: bg, borderRadius: 999, paddingVertical: small ? 9 : 14, paddingHorizontal: small ? 16 : 24, alignItems: 'center', justifyContent: 'center', minHeight: 44, opacity: disabled ? 0.5 : pressed ? 0.85 : 1, borderWidth: kind === 'ghost' ? 1.5 : 0, borderColor: colors.line }, style]}>
+      style={({ pressed }) => [{ backgroundColor: bg, borderRadius: 999, paddingVertical: small ? 9 : 14, paddingHorizontal: small ? 16 : 24, alignItems: 'center', justifyContent: 'center', minHeight: 44, opacity: disabled ? 0.5 : pressed ? 0.85 : 1, borderWidth: kind === 'ghost' ? 1.5 : 0, borderColor: colors.lineStrong }, style]}>
       <T w="semibold" color={fg} size={small ? 14 : 16} style={{ textAlign: 'center' }}>{title}</T>
     </Pressable>
   );
@@ -126,7 +131,7 @@ export function Btn({ title, onPress, kind = 'primary', small, disabled, style }
 export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress}
-      style={{ borderRadius: 999, borderWidth: 1.5, borderColor: on ? colors.azure : colors.line, backgroundColor: on ? colors.azure : colors.white, paddingVertical: 10, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' }}>
+      style={{ borderRadius: 999, borderWidth: 1.5, borderColor: on ? colors.azure : colors.lineStrong, backgroundColor: on ? colors.azure : colors.white, paddingVertical: 10, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' }}>
       <T w="semibold" size={14} color={on ? colors.white : colors.navy}>{label}</T>
     </Pressable>
   );
@@ -147,8 +152,9 @@ export function Stepper({ qty, onChange }: { qty: number; onChange: (n: number) 
 }
 
 export const s = StyleSheet.create({
-  card: { backgroundColor: colors.white, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: colors.line, marginBottom: 12 },
-  round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+  card: { backgroundColor: colors.white, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: colors.line, marginBottom: 12 },
+  round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: colors.lineStrong, alignItems: 'center', justifyContent: 'center' },
   thumb: { width: 60, height: 60, borderRadius: 12, backgroundColor: colors.white },
-  shadow: Platform.select({ ios: { shadowColor: '#0B2545', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } }, default: { elevation: 2 } }) as any,
+  // No drop shadows (design system): floating controls get a 1px border instead.
+  float: { borderWidth: 1, borderColor: colors.line },
 });

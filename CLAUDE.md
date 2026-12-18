@@ -1,0 +1,28 @@
+# Barzman Digital Platform: rules for every change
+
+Monorepo: `server/` (Fastify + PostgreSQL API), `web/` (React + Vite website and `/admin` back office), `mobile/` (Expo customer app), `shared/` (EN/AR copy, money and date helpers).
+Design system: **read `design-system/consumer/MASTER.md` before touching any UI.** Operations design system (planner, van sales) is not written yet; do not invent one.
+
+## Checks before you finish
+- `npm test` (resets the local database) and `npm run typecheck` from the repo root.
+- Mobile: `cd mobile && npx tsc --noEmit`; bundle check `EXPO_OFFLINE=1 npx expo export --platform ios`.
+- Repo uses SHA-256 git objects; a fresh local repo must be `git init --object-format=sha256`.
+
+## UI rules (both platforms)
+1. **Arabic (RTL) and English (LTR) parity.** Every string goes through `shared/i18n.ts` in both languages.
+   - Web CSS: logical properties only: `margin-inline-start/end`, `padding-inline-*`, `inset-inline-*`, `text-align: start/end`, `border-inline-*`. Never `margin-left/right`, `padding-left/right`, `left/right` or `text-align: left/right` (maps and charts excepted). If Tailwind is adopted later the same rule means `ms-* me-* ps-* pe-* start-* end-*`, never `ml-* mr-* pl-* pr-* left-* right-*`.
+   - App: use the `Row` component (flips in Arabic) and `marginStart/End`, `paddingStart/End`, `start/end`; never `marginLeft/Right`, `paddingLeft/Right`, `left/right`.
+2. **Tokens only.** Colours, radii and fonts from MASTER.md (web `:root` variables in `web/src/styles.css`, app `colors` in `mobile/src/core.tsx`). No new hex values in components. No gradients, no purple/indigo, no drop shadows: 1px `#E2E8F0` borders.
+3. **Numbers are `tabular-nums`.** Money only through `omr()`: `OMR 1.000`, three decimals.
+4. **Oman VAT and e-invoicing.** Prices are VAT-inclusive at 5%. Every receipt/invoice view shows the VAT included in the goods amount, lists the bottle deposit separately as not subject to VAT, and carries an e-invoice QR placeholder until the real QR is issued. Do not invent tax registration numbers.
+5. **Three separate customer ledgers.** Wallet balance (OMR), bottle deposit held (OMR liability) and empties held (18.9L count) are separate in the database, the API and every screen. Never add them together or show them on one line.
+6. **Dual status on operational records.** Orders, trips, settlements and sync jobs show two independent pills: operational status (Placed, Confirmed, Loaded, Out for delivery, Delivered, Settled, Cancelled, Failed) and NetSuite posting status (Pending, Posted, Retrying, Failed). There is no NetSuite integration yet: show **"NetSuite: Pending" marked as a placeholder**, never a fake "Posted".
+7. **Field guardrails.** Failed, partial, rescheduled or cancelled deliveries require a reason code from a fixed list (no free text alone). Proof of delivery has explicit states (none, photo, signature). Driver day-close uses **blind cash entry**: never show the expected cash total to the driver.
+8. **No slop.** No generic SaaS hero cards, stock people, lorem ipsum or fake stats. Use real Omani places (Al Khuwair, Qurum, Al Ghubra, Bausher, Al Maabilah, Al Mawaleh, Seeb, Ruwi, Barka, Sohar), Barzman's real SKUs (18.9L Returnable, 18.9L Disposable, 12L, 1.5L x 6, 1.0L x 12, 500ml x 24, 250ml x 30) and van codes like `VAN-01`. Images: Barzman's own photos only.
+9. Accessibility: touch targets ≥ 44px (48px for primary app actions), text contrast ≥ 4.5:1, real buttons/links, labels on inputs.
+
+## Domain rules (server)
+- Money in integer baisa (1 OMR = 1000). Never floats for money.
+- Returnable bottles swap against empties held; new bottles carry a refundable deposit; short empties at the door add deposit. Deposit never touches the wallet.
+- Delivery dates come from the address's route days. An address's area comes from its map pin (nearest area within 15 km).
+- Demo-only shortcuts (OTP 1234, test cards, simulated van position) stay clearly labelled.

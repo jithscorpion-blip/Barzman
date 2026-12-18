@@ -58,6 +58,8 @@ test('customer journey: login, order with swap, admin delivers, balances update'
   assert.ok(tr.body.tracking.eta);
   const bad = await call('POST', `/api/admin/orders/${ord.body.id}/status`, { status: 'cancelled' }, admin);
   assert.equal(bad.status, 409);
+  const noReason = await call('POST', `/api/admin/orders/${ord.body.id}/status`, { status: 'failed' }, admin);
+  assert.equal(noReason.body.error, 'reason_required');
   const del = await call('POST', `/api/admin/orders/${ord.body.id}/status`, { status: 'delivered', emptiesCollected: 6 }, admin);
   assert.equal(del.body.status, 'delivered');
 

@@ -20,12 +20,12 @@ export function AddressList({ selectedId, onSelect }: { selectedId?: number | nu
         const on = !!onSelect && current === a.id;
         return (
           <Pressable key={a.id} accessibilityRole={onSelect ? 'radio' : undefined} accessibilityState={{ selected: on }} onPress={() => onSelect?.(a.id)}
-            style={{ borderWidth: 1.5, borderColor: on ? colors.azure : colors.line, backgroundColor: on ? '#f4f9fd' : '#fff', borderRadius: 14, padding: 12 }}>
+            style={{ borderWidth: 1.5, borderColor: on ? colors.azure : colors.line, backgroundColor: on ? colors.tint : '#fff', borderRadius: 14, padding: 12 }}>
             <Row style={{ justifyContent: 'space-between' }}>
               <Row gap={6}>
                 {onSelect && <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: colors.azure, alignItems: 'center', justifyContent: 'center' }}>{on && <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.azure }} />}</View>}
                 <T w="bold">{a.label}</T>
-                {a.is_default && <T size={11} w="semibold" color={colors.azure} style={{ backgroundColor: colors.ice, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' }}>{t('isDefault')}</T>}
+                {a.is_default && <T size={11} w="semibold" color={colors.azureDark} style={{ backgroundColor: colors.tint, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' }}>{t('isDefault')}</T>}
               </Row>
               <Pressable onPress={() => go({ name: 'address', id: a.id })} hitSlop={10}><T w="semibold" color={colors.azure} size={14}>{t('edit')}</T></Pressable>
             </Row>
@@ -111,13 +111,13 @@ export function AddressScreen({ id }: { id?: number }) {
       </Row>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         <View style={{ borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: colors.line, marginBottom: 10 }}>
-          {pin ? <MapPicker value={pin} onChange={setPin} /> : <View style={{ height: 300, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E3EEF7' }}><ActivityIndicator color={colors.azure} /><T color={colors.muted} style={{ marginTop: 8 }}>{t('locating')}</T></View>}
+          {pin ? <MapPicker value={pin} onChange={setPin} /> : <View style={{ height: 300, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mapGround }}><ActivityIndicator color={colors.azure} /><T color={colors.muted} style={{ marginTop: 8 }}>{t('locating')}</T></View>}
         </View>
         <Btn small title={`◎ ${locating ? t('locating') : t('useMyLocation')}`} onPress={locate} disabled={locating} />
         <T size={12} color={colors.muted} style={{ marginTop: 6 }}>{t('pinHint')}</T>
         {!!msg && <T size={13} color={colors.err} style={{ marginTop: 6 }}>{msg}</T>}
         {area && (area.covered
-          ? <T size={13} w="semibold" color={colors.ok} style={{ marginTop: 8, backgroundColor: '#e7f5ec', padding: 10, borderRadius: 10, overflow: 'hidden' }}>✓ {t('areaMatched', { a: name(area.area), r: area.area.route_code, d: area.area.delivery_days.map((d: number) => dayName(lang, d)).join(' · ') })}</T>
+          ? <T size={13} w="semibold" color={colors.ok} style={{ marginTop: 8, backgroundColor: colors.okTint, padding: 10, borderRadius: 10, overflow: 'hidden' }}>✓ {t('areaMatched', { a: name(area.area), r: area.area.route_code, d: area.area.delivery_days.map((d: number) => dayName(lang, d)).join(' · ') })}</T>
           : <T size={13} w="semibold" color={colors.err} style={{ marginTop: 8 }}>{t('outsideArea')}</T>)}
         {!!geoText && <T size={13} color={colors.muted} style={{ marginTop: 6 }}>📍 {geoText}</T>}
 

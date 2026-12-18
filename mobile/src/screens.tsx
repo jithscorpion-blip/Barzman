@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { AddressList } from './address';
 import { api, ApiErr, Btn, Card, Chip, colors, productImages, Row, s, Stepper, T, useApp } from './core';
-import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS } from '../../shared/i18n';
+import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS, vatOf } from '../../shared/i18n';
 
 const input = { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 12, fontSize: 16, backgroundColor: '#fff', color: colors.navy } as const;
 
@@ -62,11 +62,11 @@ export function HomeScreen() {
       <View style={{ paddingHorizontal: 16, marginTop: -40 }}>
         {catalogError && <Card><T color={colors.err}>Cannot reach the demo server.</T><Btn small title="Retry" onPress={reloadCatalog} style={{ marginTop: 8 }} /></Card>}
         {!token ? (
-          <Card style={s.shadow}><T head w="bold" size={20}>{t('heroTitle')}</T><T color={colors.muted} style={{ marginVertical: 8 }}>{t('heroSub')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} /></Card>
+          <Card><T head w="bold" size={20}>{t('heroTitle')}</T><T color={colors.muted} style={{ marginVertical: 8 }}>{t('heroSub')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} /></Card>
         ) : (
           <Pressable onPress={() => me?.nextDelivery ? go({ name: 'order', id: me.nextDelivery.id }) : go({ name: 'subscribe' })}>
-            <Card style={s.shadow}>
-              <Row style={{ justifyContent: 'space-between' }}><T color={colors.muted}>{t('nextDelivery')}</T>{me?.subscription && <T size={12} w="semibold" color={colors.azure} style={{ backgroundColor: colors.ice, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' }}>{t('subscription')}</T>}</Row>
+            <Card>
+              <Row style={{ justifyContent: 'space-between' }}><T color={colors.muted}>{t('nextDelivery')}</T>{me?.subscription && <T size={12} w="semibold" color={colors.azureDark} style={{ backgroundColor: colors.tint, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' }}>{t('subscription')}</T>}</Row>
               {me?.nextDelivery ? (
                 <>
                   <T head w="bold" size={22} style={{ marginTop: 6 }}>{fmtDate(lang, me.nextDelivery.delivery_date)}, {slotLabel(me.nextDelivery.slot)}</T>
@@ -222,7 +222,8 @@ export function CheckoutScreen() {
       {quote && (
         <Card>
           <Row style={{ justifyContent: 'space-between' }}><T>{t('goods')}</T><T>{omr(quote.goods_baisa, lang)}</T></Row>
-          {quote.deposit_baisa > 0 && <Row style={{ justifyContent: 'space-between' }}><T>{t('deposit')}</T><T>{omr(quote.deposit_baisa, lang)}</T></Row>}
+          <Row style={{ justifyContent: 'space-between' }}><T size={13} color={colors.muted}>{t('vatIncluded')}</T><T size={13} color={colors.muted}>{omr(vatOf(quote.goods_baisa), lang)}</T></Row>
+          {quote.deposit_baisa > 0 && <Row style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{t('depositNoVat')}</T><T>{omr(quote.deposit_baisa, lang)}</T></Row>}
           {quote.empties_expected > 0 && <T size={13} color={colors.azure} style={{ marginTop: 8 }}>♻ {t('swapNote', { e: quote.empties_expected })}</T>}
           {quote.new_bottles > 0 && <T size={13} color={colors.muted}>{t('depositNote', { n: quote.new_bottles })}</T>}
         </Card>
@@ -313,8 +314,8 @@ function StatusPill({ s: st }: { s: string }) {
   const { t } = useApp();
   const live = st === 'out_for_delivery';
   const bad = st === 'cancelled' || st === 'failed';
-  return <T size={12} w="semibold" color={live ? '#fff' : bad ? colors.err : st === 'delivered' ? colors.ok : colors.azure}
-    style={{ backgroundColor: live ? colors.azure : colors.ice, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' }}>{t(`status_${st}` as any)}</T>;
+  return <T size={12} w="semibold" color={live ? '#fff' : bad ? colors.err : st === 'delivered' ? colors.ok : colors.azureDark}
+    style={{ backgroundColor: live ? colors.azure : bad ? '#FBECEB' : st === 'delivered' ? colors.okTint : colors.tint, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' }}>{t(`status_${st}` as any)}</T>;
 }
 
 const ROUTE: [number, number][] = [[60, 300], [60, 210], [160, 210], [160, 120], [300, 120], [300, 60], [420, 60]];
@@ -333,7 +334,7 @@ function TrackMap({ progress }: { progress: number }) {
   const [x, y] = pointAt(progress);
   return (
     <Svg viewBox="0 0 480 340" width="100%" height={260} preserveAspectRatio="xMidYMid slice" accessibilityLabel="Van position on route">
-      <Rect width="480" height="340" fill="#E3EEF7" />
+      <Rect width="480" height="340" fill={colors.mapGround} />
       {[40, 150, 260].map((yy) => <Rect key={yy} x="0" y={yy} width="480" height="18" fill="#fff" />)}
       {[30, 140, 280, 400].map((xx) => <Rect key={xx} x={xx} y="0" width="18" height="340" fill="#fff" />)}
       <Path d={path} fill="none" stroke={colors.azure} strokeWidth={5} strokeDasharray="2 10" strokeLinecap="round" />
@@ -344,7 +345,7 @@ function TrackMap({ progress }: { progress: number }) {
 }
 
 export function OrderScreen({ id, fresh }: { id: number; fresh?: boolean }) {
-  const { t, lang, token, refreshMe, back } = useApp();
+  const { t, lang, token, refreshMe, back, rtl } = useApp();
   const insets = useSafeAreaInsets();
   const [o, setO] = useState<any>(null);
   const load = () => api(`/api/orders/${id}`, { token }).then(setO).catch(() => {});
@@ -357,7 +358,7 @@ export function OrderScreen({ id, fresh }: { id: number; fresh?: boolean }) {
       <ScrollView>
         <View>
           {(live || o.status === 'delivered') ? <TrackMap progress={o.tracking.progress} /> : <View style={{ height: insets.top + 70, backgroundColor: colors.azure }} />}
-          <Pressable accessibilityLabel="Back" onPress={back} style={[s.round, { position: 'absolute', top: insets.top + 10, left: 16, backgroundColor: '#fff', borderWidth: 0, width: 48, height: 48, borderRadius: 24 }, s.shadow]}><T size={26}>‹</T></Pressable>
+          <Pressable accessibilityLabel="Back" onPress={back} style={[s.round, s.float, { position: 'absolute', top: insets.top + 10, start: 16, backgroundColor: '#fff', width: 48, height: 48, borderRadius: 24 }]}><T size={26}>{rtl ? '›' : '‹'}</T></Pressable>
         </View>
         <View style={{ padding: 20, marginTop: -20, backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
           {fresh && <T color={colors.ok} w="semibold" style={{ marginBottom: 8 }}>✓ {t('orderPlaced')}</T>}
@@ -388,12 +389,18 @@ export function OrderScreen({ id, fresh }: { id: number; fresh?: boolean }) {
               );
             })}
           </View>
-          {o.empties_expected > 0 && !['delivered', 'cancelled', 'failed'].includes(o.status) && <Card style={{ backgroundColor: colors.ice, borderWidth: 0 }}><T w="semibold">♻ {t('keepEmpties', { n: o.empties_expected })}</T></Card>}
+          {o.empties_expected > 0 && !['delivered', 'cancelled', 'failed'].includes(o.status) && <Card style={{ backgroundColor: colors.tint, borderWidth: 0 }}><T w="semibold">♻ {t('keepEmpties', { n: o.empties_expected })}</T></Card>}
           <Card>
             {o.items.map((i: any) => <Row key={i.id} style={{ justifyContent: 'space-between' }}><T>{lang === 'ar' ? i.name_ar : i.name_en} × {i.qty}</T><T>{omr(i.line_baisa, lang)}</T></Row>)}
-            {o.deposit_baisa > 0 && <Row style={{ justifyContent: 'space-between' }}><T>{t('deposit')}</T><T>{omr(o.deposit_baisa, lang)}</T></Row>}
+            <Row style={{ justifyContent: 'space-between' }}><T size={13} color={colors.muted}>{t('vatIncluded')}</T><T size={13} color={colors.muted}>{omr(vatOf(o.goods_baisa), lang)}</T></Row>
+            {o.deposit_baisa > 0 && <Row style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{t('depositNoVat')}</T><T>{omr(o.deposit_baisa, lang)}</T></Row>}
             <Row style={{ justifyContent: 'space-between', marginTop: 6 }}><T w="bold">{t('total')}</T><T w="bold">{omr(o.total_baisa, lang)}</T></Row>
-            <T size={12} color={colors.muted}>{t(o.payment_method)}{o.card_last4 ? ` ••${o.card_last4}` : ''} · {t(`pay_${o.payment_status}` as any)}</T>
+            <Row gap={12} style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderColor: colors.line }}>
+              <View accessibilityLabel={t('einvoiceQr')} style={{ width: 72, height: 72, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.lineStrong, borderRadius: 10, alignItems: 'center', justifyContent: 'center', padding: 4 }}>
+                <T size={9} color={colors.muted} style={{ textAlign: 'center' }}>QR{'\n'}{t('einvoiceQr')}</T>
+              </View>
+              <T size={12} color={colors.muted} style={{ flex: 1 }}>#{o.number}{'\n'}{t(o.payment_method)}{o.card_last4 ? ` ••${o.card_last4}` : ''} · {t(`pay_${o.payment_status}` as any)}</T>
+            </Row>
           </Card>
           {(o.status === 'placed' || o.status === 'confirmed') && <Btn kind="ghost" title={t('cancelOrder')} onPress={async () => { await api(`/api/orders/${id}/cancel`, { token, body: {} }); load(); refreshMe(); }} />}
         </View>

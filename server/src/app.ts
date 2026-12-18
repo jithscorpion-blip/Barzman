@@ -14,6 +14,7 @@ import {
 } from './logic.ts';
 
 const DEMO_OTP = '1234';
+const REASON_CODES = ['not_home', 'wrong_address', 'refused', 'van_issue', 'out_of_stock', 'customer_request', 'duplicate', 'payment'] as const;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'barzman-demo';
 const DELIVERY_MINUTES = 40; // simulated drive time once a van is out for delivery
 
@@ -386,7 +387,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     await tx(async (c) => {
       const o = await one(c, 'select * from orders where id=$1 and customer_id=$2 for update', [id, a.customerId]);
       if (!o) throw new HttpError(404, 'order_not_found');
-      await cancelOrder(c, o, 'Cancelled by customer');
+      await cancelOrder(c, o, 'Reason: customer_request · Cancelled by customer');
     });
     return orderDetail(pool, id, a.customerId!);
   });
@@ -536,17 +537,21 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       status: z.enum(['confirmed', 'loaded', 'out_for_delivery', 'delivered', 'cancelled', 'failed']),
       driverId: z.number().int().optional(), emptiesCollected: z.number().int().min(0).max(200).optional(),
       note: z.string().max(200).optional(),
+      reason: z.enum(REASON_CODES).optional(),
     }).parse(req.body);
     await tx(async (c) => {
       const o = await one(c, 'select * from orders where id=$1 for update', [id]);
       if (!o) throw new HttpError(404, 'order_not_found');
       if (b.driverId) await q(c, 'update orders set driver_id=$2 where id=$1', [id, b.driverId]);
-      if (b.status === 'cancelled') return cancelOrder(c, o, b.note ?? 'Cancelled by back office');
       if (!canMove(o.status as Status, b.status)) throw new HttpError(409, 'bad_transition', `${o.status} → ${b.status}`);
+      // Failed and cancelled deliveries always carry a reason code.
+      if ((b.status === 'cancelled' || b.status === 'failed') && !b.reason) throw new HttpError(400, 'reason_required');
+      const reasonNote = b.reason ? `Reason: ${b.reason}${b.note ? ` · ${b.note}` : ''}` : b.note;
+      if (b.status === 'cancelled') return cancelOrder(c, o, reasonNote ?? 'Cancelled by back office');
       if (b.status === 'delivered') return deliverOrder(c, o, b.emptiesCollected, b.note);
       if (b.status === 'failed' && o.payment_status === 'paid') await refund(c, o);
       await q(c, 'update orders set status=$2 where id=$1', [id, b.status]);
-      await event(c, id, b.status, b.note ?? '');
+      await event(c, id, b.status, reasonNote ?? '');
     });
     return orderDetail(pool, id);
   });

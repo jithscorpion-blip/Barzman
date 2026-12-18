@@ -12,7 +12,7 @@ const MUSCAT = { lat: 23.588, lng: 58.428 };
 
 const pinIcon = L.divIcon({
   className: 'bz-pin',
-  html: '<svg width="36" height="46" viewBox="0 0 36 46" aria-hidden="true"><path d="M18 45s15-15.3 15-27A15 15 0 0 0 3 18c0 11.7 15 27 15 27z" fill="#0A7BC2" stroke="#fff" stroke-width="3"/><circle cx="18" cy="18" r="6" fill="#fff"/></svg>',
+  html: '<svg width="36" height="46" viewBox="0 0 36 46" aria-hidden="true"><path d="M18 45s15-15.3 15-27A15 15 0 0 0 3 18c0 11.7 15 27 15 27z" fill="var(--azure)" stroke="#fff" stroke-width="3"/><circle cx="18" cy="18" r="6" fill="#fff"/></svg>',
   iconSize: [36, 46],
   iconAnchor: [18, 44],
 });

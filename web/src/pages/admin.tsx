@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiErr } from '../api';
 import { useApp } from '../state';
 import { StatusBadge, Timeline } from '../components';
-import { fmtDate, omr, slotLabel } from '../../../shared/i18n';
+import { CANCEL_REASONS, FAIL_REASONS, fmtDate, omr, slotLabel, vatOf } from '../../../shared/i18n';
 
 const NEXT: Record<string, string> = { placed: 'confirmed', confirmed: 'loaded', loaded: 'out_for_delivery' };
 
@@ -21,6 +21,7 @@ export function Admin() {
   const [sel, setSel] = useState<any>(null);
   const [empties, setEmpties] = useState(0);
   const [flash, setFlash] = useState('');
+  const [reason, setReason] = useState('');
 
   const load = async () => {
     if (!token) return;
@@ -34,7 +35,7 @@ export function Admin() {
   };
   useEffect(() => { load(); const h = setInterval(load, 15000); return () => clearInterval(h); }, [token, status, date]);
 
-  const open = async (id: number) => { const o = await api(`/api/admin/orders/${id}`, { token }); setSel(o); setEmpties(o.empties_expected); };
+  const open = async (id: number) => { const o = await api(`/api/admin/orders/${id}`, { token }); setSel(o); setEmpties(o.empties_expected); setReason(''); setErr(''); };
   const move = async (s: string, extra: object = {}) => {
     setErr('');
     try { const o = await api(`/api/admin/orders/${sel.id}/status`, { token, body: { status: s, ...extra } }); setSel(o); load(); }
@@ -108,7 +109,7 @@ export function Admin() {
                         <td>{o.summary}{o.empties_expected > 0 && <><br /><small className="muted">♻ {o.empties_expected}</small></>}</td>
                         <td>{omr(o.total_baisa, lang)}</td>
                         <td>{t(o.payment_method)}<br /><small className="muted">{t(`pay_${o.payment_status}` as any)}</small></td>
-                        <td><StatusBadge s={o.status} /></td>
+                        <td><div className="pills"><StatusBadge s={o.status} /><span className="ns-pill" title={t('nsPlaceholder')}>{t('nsPending')}</span></div></td>
                       </tr>
                     ))}
                     {!orders.length && <tr><td colSpan={8} className="muted">–</td></tr>}
@@ -118,13 +119,15 @@ export function Admin() {
             </section>
             {sel && (
               <section className="card bo-detail">
-                <div className="sec-head"><h3>{sel.number}</h3><StatusBadge s={sel.status} /></div>
+                <div className="sec-head"><h3>{sel.number}</h3><div className="pills"><StatusBadge s={sel.status} /><span className="ns-pill" title={t('nsPlaceholder')}>{t('nsPending')}</span></div></div>
+                <small className="muted">{t('nsPlaceholder')}</small>
                 <p><b>{sel.customer_name}</b> · <span dir="ltr">{sel.customer_phone}</span><br />
                   <small className="muted">{sel.address_label} · {sel.area_en} · {sel.building} {sel.address_notes && `· ${sel.address_notes}`}</small>
                   {sel.lat != null && <><br /><a className="link" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${sel.lat},${sel.lng}`}>📍 {t('openInMaps')}</a> <small className="muted">{sel.geo_text}</small></>}</p>
                 <p className="muted">{sel.driver_name} · {sel.van_no}</p>
                 {sel.items.map((i: any) => <div key={i.id} className="sumrow"><span>{i.name_en} × {i.qty}</span><span>{omr(i.line_baisa, lang)}</span></div>)}
                 {sel.deposit_baisa > 0 && <div className="sumrow"><span>{t('deposit')}</span><span>{omr(sel.deposit_baisa, lang)}</span></div>}
+                <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(sel.goods_baisa), lang)}</span></div>
                 <div className="sumrow total"><span>{t('total')}</span><span>{omr(sel.total_baisa, lang)}</span></div>
                 <div className="bo-actions">
                   {NEXT[sel.status] && <button className="btn btn-sm" onClick={() => move(NEXT[sel.status])}>{t('bo_next')}: {t(`status_${NEXT[sel.status]}` as any)}</button>}
@@ -132,10 +135,14 @@ export function Admin() {
                     <>
                       <label className="inline">{t('bo_emptiesCollected')} <input type="number" min={0} value={empties} onChange={(e) => setEmpties(Number(e.target.value))} /></label>
                       <button className="btn btn-sm" onClick={() => move('delivered', { emptiesCollected: empties })}>{t('bo_deliver')}</button>
-                      <button className="btn btn-ghost btn-sm" onClick={() => move('failed')}>{t('bo_fail')}</button>
+                      <ReasonPick list={FAIL_REASONS} value={reason} onChange={setReason} label={t('reasonCode')} t={t} />
+                      <button className="btn btn-ghost btn-sm" disabled={!reason} onClick={() => move('failed', { reason })}>{t('bo_fail')}</button>
                     </>
                   )}
-                  {(sel.status === 'placed' || sel.status === 'confirmed') && <button className="btn btn-ghost btn-sm" onClick={() => move('cancelled')}>{t('cancelOrder')}</button>}
+                  {(sel.status === 'placed' || sel.status === 'confirmed') && <>
+                    <ReasonPick list={CANCEL_REASONS} value={reason} onChange={setReason} label={t('reasonCode')} t={t} />
+                    <button className="btn btn-ghost btn-sm" disabled={!reason} onClick={() => move('cancelled', { reason })}>{t('cancelOrder')}</button>
+                  </>}
                 </div>
                 {err && <p className="err">{err}</p>}
                 <Timeline order={sel} />
@@ -154,5 +161,16 @@ export function Admin() {
         )}
       </main>
     </div>
+  );
+}
+
+function ReasonPick({ list, value, onChange, label, t }: { list: readonly string[]; value: string; onChange: (v: string) => void; label: string; t: (k: any) => string }) {
+  return (
+    <label className="reason inline">{label}
+      <select value={list.includes(value) ? value : ''} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+        <option value="">—</option>
+        {list.map((r) => <option key={r} value={r}>{t(`reason_${r}`)}</option>)}
+      </select>
+    </label>
   );
 }
