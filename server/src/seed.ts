@@ -22,13 +22,13 @@ export const areas = [
 export const products = [
   {
     id: 'r189', upp: 32, sku: 'BZ-189-RET', category: 'gallon', kind: 'returnable', pack: 1, sub: true, deposit: DEMO_DEPOSIT,
-    en: '5 Gallon', ar: '٥ جالون',
+    en: '5 Gallon (18.9L)', ar: '٥ جالون (١٨٫٩ لتر)',
     den: 'Returnable bottle. Refundable deposit on your first bottle, then swap empties with the driver.',
     dar: 'قارورة قابلة للإرجاع. تأمين مسترد على أول قارورة، ثم استبدل الفارغة مع السائق.',
   },
   {
     id: 'd189', upp: 32, sku: 'BZ-189-DIS', category: 'gallon', kind: 'disposable', pack: 1, sub: true, deposit: 0,
-    en: '5 Gallon Disposable', ar: '٥ جالون للاستخدام مرة واحدة',
+    en: '5 Gallon (18.9L) Disposable', ar: '٥ جالون (١٨٫٩ لتر) للاستخدام مرة واحدة',
     den: 'One-way bottle. No deposit, nothing to return. Lightweight and recyclable.',
     dar: 'قارورة لمرة واحدة. بدون تأمين ولا حاجة للإرجاع. خفيفة وقابلة لإعادة التدوير.',
   },
@@ -86,7 +86,7 @@ export const DEFAULT_SETTINGS: Record<string, number> = {
 
 // Demo bundle and promotions; editable in the back office (seeded once).
 export const BUNDLES = [
-  { id: 'r189x10', sku: 'BZ-189-RET-10', bundleOf: 'r189', qty: 10, price: 10000, en: '5 Gallon 10-pack', ar: 'عبوة ١٠ × ٥ جالون' },
+  { id: 'r189x10', sku: 'BZ-189-RET-10', bundleOf: 'r189', qty: 10, price: 10000, en: '5 Gallon (18.9L) 10-pack', ar: 'عبوة ١٠ × ٥ جالون (١٨٫٩ لتر)' },
 ];
 export const PROMOTIONS = [
   { en: 'Buy 10 get 1 free', ar: 'اشترِ ١٠ واحصل على ١ مجاناً', product: 'r189', buy: 10, free: 1, freeProduct: 'r189' },

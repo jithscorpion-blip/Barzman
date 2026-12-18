@@ -16,7 +16,7 @@ Read `CLAUDE.md` (rules for every change) and `design-system/consumer/MASTER.md`
 
 ## What the demo covers
 
-- **Catalogue**: 5 Gallon (18.9L returnable), 5 Gallon Disposable, 12L, 1.5L ×6, 1.0L ×12, 500ml ×24, 250ml ×30, plus a 5 Gallon 10-pack bundle (OMR 10.000). Every single item is OMR 1.000 (demo).
+- **Catalogue**: 5 Gallon (18.9L), 5 Gallon (18.9L) Disposable, 12L, 1.5L ×6, 1.0L ×12, 500ml ×24, 250ml ×30, plus a 5 Gallon (18.9L) 10-pack bundle (OMR 10.000). Every single item is OMR 1.000 (demo).
 - **Delivery fee and offers**: orders under OMR 10.000 of goods pay OMR 1.000 delivery (VAT included); OMR 10.000 and above ship free. The deposit does not count toward the threshold. Promotions (e.g. buy 10 get 1 free) add the free units automatically; bundles ship as units of their product. All editable in the back office (Offers, Settings).
 - **Bottles, deposit and wallet are three separate balances.** Returnable bottles swap against empties the customer holds; bottles that cannot be swapped carry a refundable deposit (demo OMR 1.000 each). Deposit never touches the wallet. If the driver collects fewer empties than expected, the missing deposit is added to the order and collected in cash.
 - **Day and slot booking**: any day in the next 7, three slots a day (08–12, 12–16, 16–20, editable in the back office). Each slot shows Open, Few left, Full or Closed from live van capacity and closes by itself when full, or 2 hours before it starts.
