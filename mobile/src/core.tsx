@@ -1,0 +1,153 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, type TextProps, type ViewStyle } from 'react-native';
+import { t as tt, type Key, type Lang } from '../../shared/i18n';
+
+// ---------- API ----------
+// Set EXPO_PUBLIC_API_URL to the laptop's LAN address (or the hosted demo) when running on a phone.
+export const API_URL: string =
+  process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000';
+
+export class ApiErr extends Error { constructor(public status: number, public code: string) { super(code); } }
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
+  const r = await fetch(API_URL + path, {
+    method: opts.method ?? (opts.body ? 'POST' : 'GET'),
+    headers: { ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ApiErr(r.status, data.error ?? 'generic');
+  return data as T;
+}
+
+export const productImages: Record<string, any> = {
+  r189: require('../assets/products/r189.jpg'),
+  d189: require('../assets/products/d189.jpg'),
+  b12: require('../assets/products/b12.jpg'),
+  p15: require('../assets/products/p15.jpg'),
+  p10: require('../assets/products/p10.jpg'),
+  p05: require('../assets/products/p05.jpg'),
+  p025: require('../assets/products/p025.jpg'),
+};
+
+// ---------- Navigation (small stack + tabs, no native modules needed) ----------
+export type Route =
+  | { name: 'home' } | { name: 'shop' } | { name: 'orders' } | { name: 'account' }
+  | { name: 'checkout' } | { name: 'subscribe' } | { name: 'login' } | { name: 'order'; id: number; fresh?: boolean };
+export const TABS = ['home', 'shop', 'orders', 'account'] as const;
+
+// ---------- App state ----------
+type Ctx = {
+  lang: Lang; rtl: boolean; setLang: (l: Lang) => void; t: (k: Key, v?: Record<string, string | number>) => string;
+  token: string | null; setToken: (t: string | null) => void; me: any; refreshMe: () => Promise<void>;
+  products: any[]; areas: any[]; cart: Record<string, number>; setQty: (id: string, q: number) => void; clearCart: () => void;
+  name: (o: { name_en: string; name_ar: string }) => string;
+  route: Route; go: (r: Route) => void; back: () => void; stack: Route[];
+  catalogError: boolean; reloadCatalog: () => void;
+};
+const C = createContext<Ctx>(null as any);
+export const useApp = () => useContext(C);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangS] = useState<Lang>('en');
+  const [token, setTokenS] = useState<string | null>(null);
+  const [me, setMe] = useState<any>(null);
+  const [products, setProducts] = useState<any[]>([]);
+  const [areas, setAreas] = useState<any[]>([]);
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
+  const [catalogError, setCatalogError] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.multiGet(['bz.lang', 'bz.token']).then(([[, l], [, tk]]) => {
+      if (l === 'ar' || l === 'en') setLangS(l);
+      if (tk) setTokenS(tk);
+    });
+  }, []);
+  const reloadCatalog = useCallback(() => {
+    setCatalogError(false);
+    api('/api/catalog').then((c) => { setProducts(c.products); setAreas(c.areas); }).catch(() => setCatalogError(true));
+  }, []);
+  useEffect(reloadCatalog, [reloadCatalog]);
+
+  const setToken = (v: string | null) => { setTokenS(v); if (v) AsyncStorage.setItem('bz.token', v); else { AsyncStorage.removeItem('bz.token'); setMe(null); } };
+  const refreshMe = useCallback(async () => {
+    if (!token) return;
+    try { setMe(await api('/api/me', { token })); } catch (e) { if ((e as ApiErr).status === 401) setToken(null); }
+  }, [token]);
+  useEffect(() => { refreshMe(); }, [refreshMe]);
+
+  const value = useMemo<Ctx>(() => ({
+    lang, rtl: lang === 'ar', setLang: (l) => { setLangS(l); AsyncStorage.setItem('bz.lang', l); },
+    t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, cart,
+    setQty: (id, q) => setCart((c) => { const n = { ...c }; if (q <= 0) delete n[id]; else n[id] = Math.min(q, 50); return n; }),
+    clearCart: () => setCart({}),
+    name: (o) => (lang === 'ar' ? o.name_ar : o.name_en),
+    route: stack[stack.length - 1], stack,
+    go: (r) => setStack((s) => (TABS.includes(r.name as any) ? [r] : [...s, r])),
+    back: () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)),
+    catalogError, reloadCatalog,
+  }), [lang, token, me, refreshMe, products, areas, cart, stack, catalogError, reloadCatalog]);
+  return <C.Provider value={value}>{children}</C.Provider>;
+}
+
+// ---------- Design primitives ----------
+export const colors = { azure: '#0A7BC2', navy: '#0B2545', ice: '#EEF5FB', line: '#D8E6F2', muted: '#52657a', white: '#fff', ok: '#1d7a46', err: '#b3261e' };
+
+type W = 'regular' | 'semibold' | 'bold';
+export function T({ head, w = 'regular', size = 15, color = colors.navy, style, ...rest }: TextProps & { head?: boolean; w?: W; size?: number; color?: string }) {
+  const { rtl } = useApp();
+  const fontFamily = rtl
+    ? { regular: 'IBMPlexSansArabic_400Regular', semibold: 'IBMPlexSansArabic_600SemiBold', bold: 'IBMPlexSansArabic_700Bold' }[w]
+    : head ? 'SpaceGrotesk_700Bold' : { regular: 'Inter_400Regular', semibold: 'Inter_600SemiBold', bold: 'Inter_700Bold' }[w];
+  return <Text {...rest} style={[{ fontFamily, fontSize: size, color, textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' }, style]} />;
+}
+
+/** A row that flips for Arabic. */
+export function Row({ style, children, gap = 8 }: { style?: ViewStyle | ViewStyle[]; children: ReactNode; gap?: number }) {
+  const { rtl } = useApp();
+  return <View style={[{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap }, style as any]}>{children}</View>;
+}
+
+export function Btn({ title, onPress, kind = 'primary', small, disabled, style }: { title: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'white'; small?: boolean; disabled?: boolean; style?: ViewStyle }) {
+  const bg = kind === 'primary' ? colors.azure : colors.white;
+  const fg = kind === 'primary' ? colors.white : colors.azure;
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
+      style={({ pressed }) => [{ backgroundColor: bg, borderRadius: 999, paddingVertical: small ? 9 : 14, paddingHorizontal: small ? 16 : 24, alignItems: 'center', justifyContent: 'center', minHeight: 44, opacity: disabled ? 0.5 : pressed ? 0.85 : 1, borderWidth: kind === 'ghost' ? 1.5 : 0, borderColor: colors.line }, style]}>
+      <T w="semibold" color={fg} size={small ? 14 : 16} style={{ textAlign: 'center' }}>{title}</T>
+    </Pressable>
+  );
+}
+
+export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress}
+      style={{ borderRadius: 999, borderWidth: 1.5, borderColor: on ? colors.azure : colors.line, backgroundColor: on ? colors.azure : colors.white, paddingVertical: 10, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' }}>
+      <T w="semibold" size={14} color={on ? colors.white : colors.navy}>{label}</T>
+    </Pressable>
+  );
+}
+
+export function Card({ children, style }: { children: ReactNode; style?: ViewStyle | ViewStyle[] }) {
+  return <View style={[s.card, style as any]}>{children}</View>;
+}
+
+export function Stepper({ qty, onChange }: { qty: number; onChange: (n: number) => void }) {
+  return (
+    <Row gap={10}>
+      <Pressable accessibilityLabel="Less" onPress={() => onChange(qty - 1)} style={[s.round, { backgroundColor: colors.white }]}><T size={20}>−</T></Pressable>
+      <T w="bold" size={17} style={{ minWidth: 18, textAlign: 'center' }}>{qty}</T>
+      <Pressable accessibilityLabel="More" onPress={() => onChange(qty + 1)} style={[s.round, { backgroundColor: colors.azure, borderColor: colors.azure }]}><T size={20} color="#fff">+</T></Pressable>
+    </Row>
+  );
+}
+
+export const s = StyleSheet.create({
+  card: { backgroundColor: colors.white, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: colors.line, marginBottom: 12 },
+  round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+  thumb: { width: 60, height: 60, borderRadius: 12, backgroundColor: colors.white },
+  shadow: Platform.select({ ios: { shadowColor: '#0B2545', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } }, default: { elevation: 2 } }) as any,
+});

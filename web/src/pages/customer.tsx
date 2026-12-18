@@ -1,0 +1,451 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useApp } from '../state';
+import { api, ApiErr, type Quote } from '../api';
+import { ProductCard, StatusBadge, Stepper, Timeline, TrackMap } from '../components';
+import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel } from '../../../shared/i18n';
+
+export function Home() {
+  const { t, lang, products, areas, name } = useApp();
+  const [area, setArea] = useState('');
+  const picked = areas.find((a) => a.id === area);
+  const gallons = products.filter((p) => p.category === 'gallon');
+  const others = products.filter((p) => p.category !== 'gallon');
+  return (
+    <>
+      <section className="hero">
+        <div className="wrap hero-in">
+          <div>
+            <div className="eyebrow">{lang === 'ar' ? t('brandTag') : `${t('brandTag')} · لكل لحظة`}</div>
+            <h1>{t('heroTitle')}</h1>
+            <p className="lead">{t('heroSub')}</p>
+            <div className="areabox">
+              <label htmlFor="area">{t('checkArea')}</label>
+              <div className="areabox-row">
+                <select id="area" value={area} onChange={(e) => setArea(e.target.value)}>
+                  <option value="">—</option>
+                  {areas.map((a) => <option key={a.id} value={a.id}>{name(a)}</option>)}
+                </select>
+                <Link className="btn" to="/shop">{t('orderNow')}</Link>
+              </div>
+              {picked && <div className="areabox-days">{t('deliversOn')}: <b>{picked.delivery_days.map((d) => dayName(lang, d)).join(' · ')}</b> · {picked.slots.map(slotLabel).join(', ')}</div>}
+            </div>
+          </div>
+          <div className="hero-img"><img src="/img/p15.jpg" alt="" /></div>
+        </div>
+      </section>
+
+      <section className="wrap sec" id="how">
+        <h2>{t('nav_how')}</h2>
+        <div className="grid4">
+          {(['1', '2', '3', '4'] as const).map((n) => (
+            <div key={n} className="card step"><span className="num">{n}</span><h3>{t(`how${n}t` as any)}</h3><p>{t(`how${n}d` as any)}</p></div>
+          ))}
+        </div>
+      </section>
+
+      <section className="wrap sec">
+        <h2>{t('gallonTitle')}</h2>
+        <p className="muted">{t('gallonSub')}</p>
+        <div className="grid2">
+          {gallons.map((p) => (
+            <div key={p.id} className="card gal">
+              <img src={`/img/${p.id}.jpg`} alt={name(p)} />
+              <div>
+                <span className="tag">{p.kind === 'returnable' ? t('bestValue') : t('noReturn')}</span>
+                <h3>{name(p)}</h3>
+                <p>{lang === 'ar' ? p.desc_ar : p.desc_en}</p>
+                <div className="prow"><span className="price">{omr(p.price_baisa, lang)}</span>
+                  <Link className="btn btn-sm" to={p.kind === 'returnable' ? '/subscribe' : '/shop'}>{p.kind === 'returnable' ? t('subscribe') : t('orderNow')}</Link></div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="wrap sec">
+        <div className="sec-head"><h2>{t('shopWater')}</h2><Link to="/shop">{t('seeAll')}</Link></div>
+        <div className="grid5">{others.map((p) => <ProductCard key={p.id} p={p} compact />)}</div>
+      </section>
+
+      <section className="wrap sec">
+        <div className="promo">
+          <div><h2>{t('neverRunOut')}</h2><p>{t('neverRunOutSub')}</p>
+            <div className="chips"><span>{t('chipBottles')}</span><span>{t('chipWallet')}</span><span>{t('chipTrack')}</span></div></div>
+          <Link to="/subscribe" className="btn btn-white">{t('startSub')}</Link>
+        </div>
+      </section>
+
+      <section className="wrap sec grid2">
+        <div className="card"><h3>{t('bizTitle')}</h3><p className="muted">{t('bizSub')}</p><a href="mailto:sales@example.com" className="link">{t('talkTeam')}</a></div>
+        <div className="card"><h3>{t('appTitle')}</h3><p className="muted">{t('appSub')}</p></div>
+      </section>
+    </>
+  );
+}
+
+export function Shop() {
+  const { t, products } = useApp();
+  const [cat, setCat] = useState<'all' | 'gallon' | 'bottle' | 'pack'>('all');
+  const list = products.filter((p) => cat === 'all' || p.category === cat);
+  return (
+    <div className="wrap page">
+      <h1 className="ptitle">{t('shopWater')}</h1>
+      <div className="tabs" role="tablist">
+        {(['all', 'gallon', 'bottle', 'pack'] as const).map((c) => (
+          <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? 'tab on' : 'tab'} onClick={() => setCat(c)}>
+            {t(c === 'all' ? 'all' : c === 'gallon' ? 'gallons' : c === 'bottle' ? 'bottles' : 'packs')}
+          </button>
+        ))}
+      </div>
+      <div className="grid4">{list.map((p) => <ProductCard key={p.id} p={p} />)}</div>
+      <div className="card note"><h3>{t('returnableVs')}</h3><p className="muted">{t('returnableVsBody')}</p></div>
+      <CartBar />
+    </div>
+  );
+}
+
+function CartBar() {
+  const { t, lang, cart, products } = useApp();
+  const n = Object.values(cart).reduce((a, b) => a + b, 0);
+  if (!n) return null;
+  const sum = Object.entries(cart).reduce((a, [id, q]) => a + (products.find((p) => p.id === id)?.price_baisa ?? 0) * q, 0);
+  return <div className="cartbar"><div className="wrap cartbar-in"><div><small>{n} {t('items')}</small><b>{omr(sum, lang)}</b></div>
+    <Link to="/checkout" className="btn">{t('checkout')}</Link></div></div>;
+}
+
+export function AddressForm({ onDone }: { onDone: () => void }) {
+  const { t, token, areas, name, refreshMe } = useApp();
+  const [f, setF] = useState({ label: 'Home', areaId: areas[0]?.id ?? '', building: '', notes: '' });
+  const save = async () => {
+    await api('/api/me/addresses', { token, body: { ...f, areaId: f.areaId || areas[0].id } });
+    await refreshMe();
+    onDone();
+  };
+  return (
+    <div className="form">
+      <label>{t('label')}<input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></label>
+      <label>{t('area')}<select value={f.areaId} onChange={(e) => setF({ ...f, areaId: e.target.value })}>{areas.map((a) => <option key={a.id} value={a.id}>{name(a)}</option>)}</select></label>
+      <label>{t('building')}<input value={f.building} onChange={(e) => setF({ ...f, building: e.target.value })} /></label>
+      <label>{t('notes')}<input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
+      <button className="btn" onClick={save}>{t('save')}</button>
+    </div>
+  );
+}
+
+function PaymentPicker({ method, setMethod, card, setCard, wallet }: { method: string; setMethod: (m: any) => void; card: string; setCard: (c: string) => void; wallet: number }) {
+  const { t, lang } = useApp();
+  return (
+    <>
+      <div className="chipsel">
+        {(['wallet', 'card', 'cod'] as const).map((m) => (
+          <button key={m} className={method === m ? 'chip on' : 'chip'} aria-pressed={method === m} onClick={() => setMethod(m)}>
+            {t(m)}{m === 'wallet' && <small> · {omr(wallet, lang)}</small>}
+          </button>
+        ))}
+      </div>
+      {method === 'card' && (
+        <label className="form">{t('cardNumber')}
+          <input inputMode="numeric" value={card} onChange={(e) => setCard(e.target.value)} placeholder="4242 4242 4242 4242" dir="ltr" />
+          <small className="muted">{t('testCardHint')}</small>
+        </label>
+      )}
+    </>
+  );
+}
+
+function useSlots(areaId?: string) {
+  const [s, setS] = useState<{ dates: string[]; slots: string[] } | null>(null);
+  useEffect(() => { if (areaId) api(`/api/areas/${areaId}/slots`).then(setS); }, [areaId]);
+  return s;
+}
+
+export function Checkout() {
+  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe } = useApp();
+  const nav = useNavigate();
+  const [addrId, setAddrId] = useState<number | null>(null);
+  const [showAddr, setShowAddr] = useState(false);
+  const addr = me?.addresses.find((a) => a.id === addrId) ?? me?.addresses[0];
+  const slots = useSlots(addr?.area_id);
+  const [date, setDate] = useState('');
+  const [slot, setSlot] = useState('');
+  const [method, setMethod] = useState<'wallet' | 'card' | 'cod'>('card');
+  const [card, setCard] = useState('4242 4242 4242 4242');
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const items = useMemo(() => Object.entries(cart).map(([productId, qty]) => ({ productId, qty })), [cart]);
+
+  useEffect(() => { if (slots) { setDate(slots.dates[0]); setSlot(slots.slots[0]); } }, [slots]);
+  useEffect(() => {
+    if (!token || !items.length) { setQuote(null); return; }
+    api('/api/quote', { token, body: { items } }).then(setQuote).catch(() => setQuote(null));
+  }, [token, items]);
+
+  if (!items.length) return <div className="wrap page"><div className="card center"><p>{t('cartEmpty')}</p><Link className="btn" to="/shop">{t('shopWater')}</Link></div></div>;
+
+  const place = async () => {
+    if (!addr) return;
+    setBusy(true); setErr('');
+    try {
+      const o = await api('/api/orders', { token, body: { items, addressId: addr.id, deliveryDate: date, slot, paymentMethod: method, card: method === 'card' ? { number: card } : undefined, channel: 'web' } });
+      clearCart(); await refreshMe(); nav(`/orders/${o.id}?new=1`);
+    } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="wrap page">
+      <h1 className="ptitle">{t('checkout')}</h1>
+      <div className="co">
+        <div className="co-main">
+          <div className="card">
+            {items.map(({ productId, qty }) => {
+              const p = products.find((x) => x.id === productId);
+              if (!p) return null;
+              return <div key={p.id} className="line"><img src={`/img/${p.id}.jpg`} alt="" /><div className="grow"><b>{name(p)}</b><small className="muted">{omr(p.price_baisa, lang)}</small></div><Stepper qty={qty} onChange={(n) => setQty(p.id, n)} label={name(p)} /></div>;
+            })}
+          </div>
+          {!token ? <div className="card center"><h3>{t('signInToContinue')}</h3><Link className="btn" to="/login?next=/checkout">{t('signIn')}</Link></div> : (
+            <>
+              <div className="card">
+                <h3>{t('deliveryAddress')}</h3>
+                {me?.addresses.map((a) => (
+                  <label key={a.id} className="radio"><input type="radio" name="addr" checked={addr?.id === a.id} onChange={() => setAddrId(a.id)} /> <b>{a.label}</b> · {name({ name_en: a.area_en, name_ar: a.area_ar })} · {a.building}</label>
+                ))}
+                {showAddr || !me?.addresses.length ? <AddressForm onDone={() => setShowAddr(false)} /> : <button className="link" onClick={() => setShowAddr(true)}>+ {t('addAddress')}</button>}
+              </div>
+              {slots && (
+                <div className="card">
+                  <h3>{t('deliveryDay')} <small className="muted">· {addr?.route_code}</small></h3>
+                  <div className="chipsel">{slots.dates.map((d) => <button key={d} className={date === d ? 'chip on' : 'chip'} aria-pressed={date === d} onClick={() => setDate(d)}>{fmtDate(lang, d)}</button>)}</div>
+                  <h3>{t('timeSlot')}</h3>
+                  <div className="chipsel">{slots.slots.map((s) => <button key={s} className={slot === s ? 'chip on' : 'chip'} aria-pressed={slot === s} onClick={() => setSlot(s)}>{slotLabel(s)}</button>)}</div>
+                </div>
+              )}
+              <div className="card"><h3>{t('payWith')}</h3><PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} wallet={me?.walletBaisa ?? 0} /></div>
+            </>
+          )}
+        </div>
+        {token && quote && (
+          <aside className="card co-sum">
+            <div className="sumrow"><span>{t('goods')}</span><span>{omr(quote.goods_baisa, lang)}</span></div>
+            {quote.deposit_baisa > 0 && <div className="sumrow"><span>{t('deposit')}</span><span>{omr(quote.deposit_baisa, lang)}</span></div>}
+            <div className="sumrow total"><span>{t('total')}</span><span>{omr(quote.total_baisa, lang)}</span></div>
+            {quote.empties_expected > 0 && <p className="hint">♻ {t('swapNote', { e: quote.empties_expected })}</p>}
+            {quote.new_bottles > 0 && <p className="hint">{t('depositNote', { n: quote.new_bottles })}</p>}
+            {err && <p className="err" role="alert">{err}</p>}
+            <button className="btn btn-block" disabled={busy || !addr || !date} onClick={place}>{busy ? t('placing') : t('placeOrder')}</button>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Subscribe() {
+  const { t, lang, token, me, products, name, refreshMe } = useApp();
+  const nav = useNavigate();
+  const subs = products.filter((p) => p.subscribable);
+  const [productId, setProductId] = useState('r189');
+  const [qty, setQty] = useState(4);
+  const [freq, setFreq] = useState<'weekly' | 'biweekly' | 'monthly'>('weekly');
+  const addr = me?.addresses[0];
+  const [day, setDay] = useState<number | null>(null);
+  const [slot, setSlot] = useState('');
+  const [method, setMethod] = useState<'wallet' | 'card' | 'cod'>('cod');
+  const [card, setCard] = useState('4242 4242 4242 4242');
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const p = products.find((x) => x.id === productId);
+  useEffect(() => { if (addr) { setDay(addr.delivery_days[0]); setSlot(addr.slots[0]); } }, [addr?.id]);
+
+  const start = async () => {
+    setErr('');
+    try {
+      await api('/api/subscriptions', { token, body: { productId, qty, frequency: freq, addressId: addr!.id, deliveryDay: day, slot, paymentMethod: method, card: method === 'card' ? { number: card } : undefined, channel: 'web' } });
+      await refreshMe(); setMsg(t('subStarted')); setTimeout(() => nav('/account'), 1200);
+    } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+
+  return (
+    <div className="wrap page narrow">
+      <h1 className="ptitle">{t('subTitle')}</h1>
+      <div className="card">
+        <h3>{t('product')}</h3>
+        <div className="chipsel">{subs.map((s) => <button key={s.id} className={productId === s.id ? 'chip on' : 'chip'} aria-pressed={productId === s.id} onClick={() => setProductId(s.id)}>{name(s)}</button>)}</div>
+      </div>
+      <div className="card">
+        <h3>{t('bottlesPerDelivery')}</h3>
+        <div className="bigstep"><button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Less">−</button><span>{qty}</span><button className="plus" onClick={() => setQty(Math.min(50, qty + 1))} aria-label="More">+</button></div>
+        {p?.kind === 'returnable' && <p className="muted">{t('swapEach', { n: qty })}</p>}
+      </div>
+      <div className="card"><h3>{t('howOften')}</h3>
+        <div className="chipsel">{(['weekly', 'biweekly', 'monthly'] as const).map((f) => <button key={f} className={freq === f ? 'chip on' : 'chip'} aria-pressed={freq === f} onClick={() => setFreq(f)}>{t(f)}</button>)}</div>
+      </div>
+      {!token ? <div className="card center"><h3>{t('signInToContinue')}</h3><Link className="btn" to="/login?next=/subscribe">{t('signIn')}</Link></div>
+        : !addr ? <div className="card"><h3>{t('addAddress')}</h3><AddressForm onDone={() => {}} /></div> : (
+          <>
+            <div className="card"><h3>{t('deliveryDayArea')} <small className="muted">· {name({ name_en: addr.area_en, name_ar: addr.area_ar })} · {addr.route_code}</small></h3>
+              <div className="chipsel">{addr.delivery_days.map((d) => <button key={d} className={day === d ? 'chip on' : 'chip'} aria-pressed={day === d} onClick={() => setDay(d)}>{dayName(lang, d)}</button>)}</div>
+              <div className="chipsel">{addr.slots.map((s) => <button key={s} className={slot === s ? 'chip on' : 'chip'} aria-pressed={slot === s} onClick={() => setSlot(s)}>{slotLabel(s)}</button>)}</div>
+            </div>
+            <div className="card"><h3>{t('payWith')}</h3><PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} wallet={me?.walletBaisa ?? 0} /></div>
+            <div className="card sumbar">
+              <div><small className="muted">{t('perDelivery')}</small><b className="big">{omr((p?.price_baisa ?? 0) * qty, lang)}</b></div>
+              <button className="btn" onClick={start}>{t('startSubscription')}</button>
+            </div>
+            {err && <p className="err" role="alert">{err}</p>}
+            {msg && <p className="ok" role="status">{msg}</p>}
+          </>
+        )}
+    </div>
+  );
+}
+
+export function Login() {
+  const { t, lang, setToken } = useApp();
+  const nav = useNavigate();
+  const [sp] = useSearchParams();
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [sent, setSent] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const send = async (p = phone) => { setErr(''); try { const r = await api('/api/auth/otp', { body: { phone: p } }); setSent(r.demoCode); setPhone(r.phone); } catch { setErr(errorText(lang)); } };
+  const verify = async (p = phone, c = code) => {
+    try { const r = await api('/api/auth/verify', { body: { phone: p, code: c, name } }); setToken(r.token); nav(sp.get('next') ?? '/'); }
+    catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  return (
+    <div className="wrap page narrow">
+      <div className="card">
+        <h1 className="ptitle">{t('signIn')}</h1>
+        {!sent ? (
+          <div className="form">
+            <label>{t('phone')}<input dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+968 9XXX XXXX" /></label>
+            <label>{t('yourName')}<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+            <button className="btn" disabled={phone.replace(/\D/g, '').length < 8} onClick={() => send()}>{t('sendCode')}</button>
+            <button className="link" onClick={() => verify('+96890000001', '1234')}>{t('demoLogin')} (Ahmed)</button>
+          </div>
+        ) : (
+          <div className="form">
+            <p className="muted">{t('demoCode', { c: sent })}</p>
+            <label>{t('code')}<input dir="ltr" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></label>
+            <button className="btn" onClick={() => verify()}>{t('verify')}</button>
+          </div>
+        )}
+        {err && <p className="err" role="alert">{err}</p>}
+      </div>
+    </div>
+  );
+}
+
+export function Orders() {
+  const { t, lang, token } = useApp();
+  const [list, setList] = useState<any[] | null>(null);
+  useEffect(() => { api('/api/orders', { token }).then(setList); }, [token]);
+  return (
+    <div className="wrap page narrow">
+      <h1 className="ptitle">{t('orders')}</h1>
+      {list && !list.length && <div className="card">{t('noOrders')}</div>}
+      {list?.map((o) => (
+        <Link key={o.id} to={`/orders/${o.id}`} className="card orow">
+          <div className="grow"><b>{o.number}</b><div className="muted">{lang === 'ar' ? o.summary_ar : o.summary_en}</div><small className="muted">{fmtDate(lang, o.delivery_date)} · {slotLabel(o.slot)}</small></div>
+          <div className="end"><StatusBadge s={o.status} /><b>{omr(o.total_baisa, lang)}</b></div>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+export function OrderDetail() {
+  const { t, lang, token, refreshMe } = useApp();
+  const { id } = useParams();
+  const [sp] = useSearchParams();
+  const [o, setO] = useState<any>(null);
+  const load = () => api(`/api/orders/${id}`, { token }).then(setO);
+  useEffect(() => { load(); const h = setInterval(load, 10000); return () => clearInterval(h); }, [id, token]);
+  if (!o) return null;
+  const cancel = async () => { await api(`/api/orders/${id}/cancel`, { token, body: {} }); await load(); refreshMe(); };
+  const live = o.status === 'out_for_delivery';
+  return (
+    <div className="wrap page narrow">
+      {sp.get('new') && <p className="ok" role="status">✓ {t('orderPlaced')}</p>}
+      <div className="track card">
+        {(live || o.status === 'delivered') && <TrackMap progress={o.tracking.progress} />}
+        <div className="track-body">
+          <div className="sec-head"><span className="eyebrow-dark">{live && o.tracking.stopsBefore != null ? t('onTheWay', { n: o.tracking.stopsBefore }) : <StatusBadge s={o.status} />}</span><small className="muted">#{o.number}</small></div>
+          <h2>{live && o.tracking.eta ? t('arriving', { t: fmtTime(lang, o.tracking.eta) }) : `${fmtDate(lang, o.delivery_date)} · ${slotLabel(o.slot)}`}</h2>
+          {o.driver_name && (
+            <div className="driver"><span className="avatar">{o.driver_name.slice(0, 2).toUpperCase()}</span>
+              <div className="grow"><b>{o.driver_name}</b><small className="muted">{t('van')} {o.van_no} · {o.route_code}</small></div>
+              <a className="iconbtn" href={`tel:${o.driver_phone}`} aria-label="Call driver">☎</a></div>
+          )}
+          <Timeline order={o} />
+          {o.empties_expected > 0 && o.status !== 'delivered' && o.status !== 'cancelled' && <div className="card inset">♻ {t('keepEmpties', { n: o.empties_expected })}</div>}
+        </div>
+      </div>
+      <div className="card">
+        {o.items.map((i: any) => <div key={i.id} className="sumrow"><span>{lang === 'ar' ? i.name_ar : i.name_en} × {i.qty}</span><span>{omr(i.line_baisa, lang)}</span></div>)}
+        {o.deposit_baisa > 0 && <div className="sumrow"><span>{t('deposit')}</span><span>{omr(o.deposit_baisa, lang)}</span></div>}
+        <div className="sumrow total"><span>{t('total')}</span><span>{omr(o.total_baisa, lang)}</span></div>
+        <small className="muted">{t(o.payment_method)}{o.card_last4 ? ` ••${o.card_last4}` : ''} · {t(`pay_${o.payment_status}` as any)}</small>
+        {(o.status === 'placed' || o.status === 'confirmed') && <div><button className="btn btn-ghost" onClick={cancel}>{t('cancelOrder')}</button></div>}
+      </div>
+    </div>
+  );
+}
+
+export function Account() {
+  const { t, lang, token, me, refreshMe, setToken, name } = useApp();
+  const [wallet, setWallet] = useState<any>(null);
+  const [bottles, setBottles] = useState<any>(null);
+  const [amount, setAmount] = useState(5);
+  const [card, setCard] = useState('4242 4242 4242 4242');
+  const [err, setErr] = useState('');
+  const load = () => { api('/api/wallet', { token }).then(setWallet); api('/api/bottles', { token }).then(setBottles); refreshMe(); };
+  useEffect(() => { load(); }, [token]);
+  if (!me) return null;
+  const topup = async () => {
+    setErr('');
+    try { await api('/api/wallet/topup', { token, body: { amountBaisa: amount * 1000, card: { number: card } } }); load(); }
+    catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  const setSub = async (status: string) => { await api(`/api/subscriptions/${me.subscription!.id}`, { token, method: 'PATCH', body: { status } }); refreshMe(); };
+  return (
+    <div className="wrap page">
+      <div className="sec-head"><h1 className="ptitle">{t('greeting')}, {me.name || me.phone}</h1><button className="btn btn-ghost btn-sm" onClick={() => { api('/api/auth/logout', { token, body: {} }); setToken(null); }}>{t('signOut')}</button></div>
+      <div className="grid3">
+        <div className="card stat"><small>{t('emptiesWithYou')}</small><b>{me.bottlesHeld}</b><small className="muted">{t('depositHeld')}: {omr(me.depositBaisa, lang)}</small></div>
+        <div className="card stat"><small>{t('walletBalance')}</small><b>{omr(me.walletBaisa, lang)}</b></div>
+        <div className="card stat"><small>{t('nextDelivery')}</small>{me.nextDelivery ? <><b className="mid">{fmtDate(lang, me.nextDelivery.delivery_date)}</b><Link className="link" to={`/orders/${me.nextDelivery.id}`}>{me.nextDelivery.units} · {slotLabel(me.nextDelivery.slot)}</Link></> : <b>–</b>}</div>
+      </div>
+      {me.subscription && (
+        <div className="card sumbar">
+          <div><small className="muted">{t('activeSub')} · {t(me.subscription.status === 'active' ? 'active' : 'paused')}</small>
+            <b>{me.subscription.qty} × {name(me.subscription)} · {t(me.subscription.frequency as any)} · {dayName(lang, me.subscription.delivery_day)} {slotLabel(me.subscription.slot)}</b>
+            <small className="muted">{t('nextOn', { d: fmtDate(lang, me.subscription.next_date) })}</small></div>
+          <div className="row">
+            {me.subscription.status === 'active' ? <button className="btn btn-ghost btn-sm" onClick={() => setSub('paused')}>{t('pause')}</button> : <button className="btn btn-sm" onClick={() => setSub('active')}>{t('resume')}</button>}
+            <button className="btn btn-ghost btn-sm" onClick={() => setSub('cancelled')}>{t('cancel')}</button>
+          </div>
+        </div>
+      )}
+      <div className="grid2 mt">
+        <div className="card">
+          <h3>{t('topUpWallet')}</h3>
+          <div className="chipsel">{[5, 10, 20].map((a) => <button key={a} className={amount === a ? 'chip on' : 'chip'} aria-pressed={amount === a} onClick={() => setAmount(a)}>{omr(a * 1000, lang)}</button>)}</div>
+          <label className="form">{t('cardNumber')}<input dir="ltr" value={card} onChange={(e) => setCard(e.target.value)} /><small className="muted">{t('testCardHint')}</small></label>
+          <button className="btn" onClick={topup}>{t('topUp')}</button>
+          {err && <p className="err" role="alert">{err}</p>}
+          <h3 className="mt">{t('walletLedger')}</h3>
+          {wallet?.ledger.map((l: any) => <div key={l.id} className="sumrow"><span>{t(l.kind === 'topup' ? 'topUp' : l.kind === 'refund' ? 'pay_refunded' : 'bo_payment')} · <small className="muted">{l.ref}</small></span><span className={l.amount_baisa < 0 ? 'neg' : 'pos'}>{omr(l.amount_baisa, lang)}</span></div>)}
+        </div>
+        <div className="card">
+          <h3>{t('bottleLedger')}</h3>
+          {bottles?.ledger.map((l: any) => <div key={l.id} className="sumrow"><span>{l.number ?? ''} <small className="muted">{l.note}</small></span><span>{l.bottles_after} · {omr(l.deposit_after, lang)}</span></div>)}
+        </div>
+      </div>
+    </div>
+  );
+}
