@@ -148,6 +148,7 @@ export function Planning({ token }: Tok) {
               <div key={r.driverId} className={`run ${vanClass(i)}`}>
                 <h4><span className="seq">{i + 1}</span>{r.vanNo} · {r.driverName}{r.late > 0 && <span className="over-pill">{t('bo_late', { n: r.late })}</span>}{r.overEf > 0 && <span className="over-pill">{t('bo_over', { n: `EF ${r.overEf}` })}</span>}{r.overShift > 0 && <span className="over-pill">{t('bo_over', { n: t('bo_minutes', { n: r.overShift }) })}</span>}</h4>
                 <small className="muted">{t('bo_stops')} {r.stops.length}{r.stops.length > 0 && <> · {t('bo_depart')} {hhmm(r.departMin)} · {t('bo_back')} {hhmm(r.returnMin)} · {t('bo_drive', { n: r.driveMin })}</>}</small>
+                <br /><small className="muted">{t('bo_territory')}: {r.territory ? (lang === 'ar' ? r.territory.name_ar : r.territory.name_en) : t('bo_territoryNone')}{r.territoryPinned && ` · ${t('bo_territoryPinned')}`}</small>{r.mixed > 0 && <span className="over-pill">{t('bo_mixed', { n: r.mixed })}</span>}
                 {(r.live || r.loadChecked || r.closed) && (
                   <div className="row day-pills">
                     {r.live && <span className="sbadge live-pill">● {t('bo_liveVan')}</span>}
@@ -157,7 +158,6 @@ export function Planning({ token }: Tok) {
                     {r.cashVarianceBaisa != null && <span className={r.cashVarianceBaisa === 0 ? 'sbadge' : 'over-pill'}>{t('bo_cashVar', { v: (r.cashVarianceBaisa > 0 ? '+' : '') + omr(r.cashVarianceBaisa, lang) })}</span>}
                   </div>
                 )}
-                <br /><small className="muted">{t('bo_territory')}: {r.territory ? (lang === 'ar' ? r.territory.name_ar : r.territory.name_en) : t('bo_territoryNone')}{r.territoryPinned && ` · ${t('bo_territoryPinned')}`}</small>{r.mixed > 0 && <span className="over-pill">{t('bo_mixed', { n: r.mixed })}</span>}
                 {r.offSlots.length > 0 && <><br /><small className="muted">{t('bo_offDuty')}: {r.offSlots.map(slotLabel).join(', ')}</small></>}
                 {r.stops.length > 0 && <div className={r.overShift > 0 ? 'meter over' : 'meter'}><i style={{ width: `${Math.min(100, (100 * (r.returnMin - r.departMin)) / r.maxShiftMin)}%` }} /></div>}
                 <small className="muted">{t('bo_efUsed', { u: r.ef.toFixed(1), c: r.capEf })}</small>

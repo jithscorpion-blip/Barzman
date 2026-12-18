@@ -169,7 +169,7 @@ export function Chip({ label, on, onPress, tone = 'azure' }: { label: string; on
 
 export function Pill({ label, tone = 'azure' }: { label: string; tone?: 'azure' | 'ok' | 'err' | 'warn' | 'muted' }) {
   const m = { azure: [colors.tint, colors.azureDark], ok: [colors.okTint, colors.ok], err: [colors.errTint, colors.err], warn: [colors.warnTint, colors.warn], muted: [colors.ice, colors.muted] }[tone];
-  return <View style={{ backgroundColor: m[0], borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10, alignSelf: 'flex-start' }}><T size={12} w="semibold" color={m[1]}>{label}</T></View>;
+  return <View style={{ backgroundColor: m[0], borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10, alignSelf: 'flex-start', maxWidth: '100%' }}><T size={12} w="semibold" color={m[1]}>{label}</T></View>;
 }
 
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle | ViewStyle[] }) {

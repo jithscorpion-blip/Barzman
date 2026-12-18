@@ -1,11 +1,11 @@
 # Barzman Digital Platform: rules for every change
 
-Monorepo: `server/` (Fastify + PostgreSQL API), `web/` (React + Vite website and `/admin` back office), `mobile/` (Expo customer app), `shared/` (EN/AR copy, money and date helpers).
+Monorepo: `server/` (Fastify + PostgreSQL API), `web/` (React + Vite website and `/admin` back office), `mobile/` (Expo customer app), `driver/` (Expo driver app: run, stops, GPS, day close), `shared/` (EN/AR copy, money and date helpers).
 Design system: **read `design-system/consumer/MASTER.md` before touching any UI.** Operations design system (planner, van sales) is not written yet; do not invent one.
 
 ## Checks before you finish
 - `npm test` (resets the local database) and `npm run typecheck` from the repo root.
-- Mobile: `cd mobile && npx tsc --noEmit`; bundle check `EXPO_OFFLINE=1 npx expo export --platform ios`.
+- Mobile and driver apps: `cd mobile && npx tsc --noEmit` (same in `driver/`); bundle check `EXPO_OFFLINE=1 npx expo export --platform ios`.
 - Repo uses SHA-256 git objects; a fresh local repo must be `git init --object-format=sha256`.
 
 ## UI rules (both platforms)
@@ -31,4 +31,5 @@ Design system: **read `design-system/consumer/MASTER.md` before touching any UI.
 - EF = base units per pallet (165) / product units per pallet. Truck capacity = pallets x 165.
 - Stock: available = on hand − reserved (open orders not yet loaded). Never let an order book more than available. Stock movements always carry a reason code.
 - An address's area comes from its map pin (nearest area within 15 km); the warehouse is the nearest active one.
+- Driver GPS (`/api/driver/ping`) is the only source of live van position; tracking older than 15 min falls back to the simulated view, labelled. Driver day close stays blind: never return the expected cash to the driver API.
 - Demo-only shortcuts (OTP 1234, test cards, simulated van position) stay clearly labelled.
