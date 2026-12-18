@@ -327,3 +327,15 @@ tbody tr:hover, tbody tr.on { background: var(--ice); }
 .offer-sel { min-width: 170px; }
 .rcell { min-width: 72px; min-height: 44px; }
 .rcell.part { background: var(--warn-tint); color: var(--warn); }
+
+/* Help chat */
+.chat { display: flex; flex-direction: column; gap: 10px; }
+.bubble { align-self: flex-start; max-width: 85%; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px; white-space: pre-line; }
+.bubble.me { align-self: flex-end; background: var(--azure); border-color: var(--azure); color: #fff; }
+.wrapq { flex-wrap: wrap; gap: 8px; }
+.chat-input { display: flex; gap: 8px; margin-block-start: 8px; }
+.chat-input input { flex: 1; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.badge-inline { display: inline-block; margin-inline-start: 8px; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--err); color: #fff; font-size: 12px; text-align: center; }
+.note-cell { max-width: 320px; }
+.help .co-sum h3 + p, .help .co-sum small + h3 { margin-block-start: 14px; }

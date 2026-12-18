@@ -4,7 +4,7 @@ import { useApp } from '../state';
 import { api, ApiErr, imgOf, type Quote, type SlotDays } from '../api';
 import { ProductCard, StatusBadge, Stepper, Timeline, TrackMap } from '../components';
 import { AddressBook } from '../address';
-import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, vatOf } from '../../../shared/i18n';
+import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, SUPPORT_CONTACT, SUPPORT_TOPICS, vatOf } from '../../../shared/i18n';
 
 export function Home() {
   const { t, lang, products, areas, slots, name } = useApp();
@@ -426,7 +426,8 @@ export function OrderDetail() {
           <div className="qr-ph" aria-label={t('einvoiceQr')}>QR<br />{t('einvoiceQr')}</div>
           <small className="muted">#{o.number}<br />{t(o.payment_method)}{o.card_last4 ? ` ••${o.card_last4}` : ''} · {t(`pay_${o.payment_status}` as any)}</small>
         </div>
-        {(o.status === 'placed' || o.status === 'confirmed') && <div><button className="btn btn-ghost" onClick={cancel}>{t('cancelOrder')}</button></div>}
+        <div className="row"><Link className="btn btn-ghost" to={`/help?order=${o.id}`}>{t('reportProblem')}</Link>
+          {(o.status === 'placed' || o.status === 'confirmed') && <button className="btn btn-ghost" onClick={cancel}>{t('cancelOrder')}</button>}</div>
       </div>
     </div>
   );
@@ -482,6 +483,79 @@ export function Account() {
           <h3>{t('bottleLedger')}</h3>
           {bottles?.ledger.map((l: any) => <div key={l.id} className="sumrow"><span>{l.number ?? ''} <small className="muted">{l.note}</small></span><span>{l.bottles_after} · {omr(l.deposit_after, lang)}</span></div>)}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Help: chat bot ----------
+// Quick replies and typed questions, answered by the server from the customer's own data.
+// "Talk to a person" turns the chat into a help request the back office follows up.
+type Msg = { from: 'bot' | 'me'; text: string };
+export function Help() {
+  const { t, lang, token } = useApp();
+  const [params] = useSearchParams();
+  const orderId = params.get('order') ? Number(params.get('order')) : null;
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [quick, setQuick] = useState<string[]>([]);
+  const [handover, setHandover] = useState(false);
+  const [topic, setTopic] = useState('');
+  const [note, setNote] = useState('');
+  const [text, setText] = useState('');
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [err, setErr] = useState('');
+  const ask = async (body: { intent?: string; text?: string }, mine?: string) => {
+    if (mine) setMsgs((m) => [...m, { from: 'me', text: mine }]);
+    try {
+      const r = await api('/api/help/chat', { token, body: { ...body, lang } });
+      setMsgs((m) => [...m, { from: 'bot', text: r.text }]);
+      setQuick(r.quick); setHandover(r.handover);
+    } catch { setMsgs((m) => [...m, { from: 'bot', text: errorText(lang) }]); }
+  };
+  const loadTickets = () => api('/api/support', { token }).then(setTickets).catch(() => {});
+  useEffect(() => { setMsgs([]); ask({}); loadTickets(); }, [token, lang]);
+  const submit = async () => {
+    setErr('');
+    const transcript = msgs.slice(-8).map((m) => `${m.from === 'me' ? 'Customer' : 'Bot'}: ${m.text.replace(/\n/g, ' ')}`).join(' | ');
+    try {
+      const r = await api('/api/support', { token, body: { orderId, topic, note: [note.trim(), transcript].filter(Boolean).join(' || ').slice(0, 500) } });
+      setMsgs((m) => [...m, { from: 'bot', text: t('ticketCreated', { n: r.number, h: SUPPORT_CONTACT.hours }) }]);
+      setHandover(false); setTopic(''); setNote(''); setQuick(['menu']); loadTickets();
+    } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  const send = (e: React.FormEvent) => { e.preventDefault(); const v = text.trim(); if (!v) return; setText(''); ask({ text: v }, v); };
+  return (
+    <div className="wrap page help">
+      <h1 className="ptitle">{t('helpTitle')}</h1>
+      <div className="co">
+        <div className="co-main">
+          <div className="card chat" aria-live="polite">
+            {msgs.map((m, i) => <div key={i} className={m.from === 'me' ? 'bubble me' : 'bubble'}><span className="sr-only">{m.from === 'me' ? t('you') : t('assistant')}: </span>{m.text}</div>)}
+            {!handover && quick.length > 0 && <div className="row wrapq">{quick.map((q) => <button key={q} className="chip" onClick={() => ask({ intent: q }, t(`bot_q_${q}` as any))}>{t(`bot_q_${q}` as any)}</button>)}</div>}
+            {handover && (
+              <div className="card inset">
+                <b>{t('pickTopic')}</b>
+                <div className="row wrapq">{SUPPORT_TOPICS.map((x) => <button key={x} className={topic === x ? 'chip on' : 'chip'} aria-pressed={topic === x} onClick={() => setTopic(x)}>{t(`topic_${x}` as any)}</button>)}</div>
+                <label>{t('addNote')}<textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} /></label>
+                <button className="btn" disabled={!topic} onClick={submit}>{t('submitRequest')}</button>
+                {err && <p className="err" role="alert">{err}</p>}
+              </div>
+            )}
+            <form className="chat-input" onSubmit={send}>
+              <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('chatPlaceholder')} aria-label={t('chatPlaceholder')} />
+              <button className="btn" disabled={!text.trim()}>{t('send')}</button>
+            </form>
+          </div>
+        </div>
+        <aside className="card co-sum">
+          <h3>{t('callUs')}</h3>
+          <p><a className="btn btn-block" href={SUPPORT_CONTACT.tel}><span dir="ltr">{SUPPORT_CONTACT.phone}</span></a></p>
+          <small className="muted">{SUPPORT_CONTACT.hours} · {t('demoContact')}</small>
+          {tickets.length > 0 && <>
+            <h3>{t('myRequests')}</h3>
+            {tickets.slice(0, 6).map((x) => <div key={x.id} className="sumrow"><span>{x.number} · {t(`topic_${x.topic}` as any)}{x.order_number ? ` · ${x.order_number}` : ''}</span><span className={x.status === 'resolved' ? 'pos' : 'muted'}>{t(`ticket_${x.status}` as any)}</span></div>)}
+          </>}
+        </aside>
       </div>
     </div>
   );

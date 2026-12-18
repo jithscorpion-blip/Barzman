@@ -528,3 +528,42 @@ export function Offers({ token }: Tok) {
     </>
   );
 }
+
+// ---------- Help requests from the customer chat ----------
+
+export function Support({ token }: Tok) {
+  const { t, lang } = useApp();
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [err, setErr] = useState('');
+  const load = async () => setRows(await api('/api/admin/support', { token }));
+  useEffect(() => { load(); }, [token]);
+  const set = async (id: number, status: string) => {
+    setErr('');
+    try { await api(`/api/admin/support/${id}`, { token, method: 'PATCH', body: { status, resolutionNote: notes[id] ?? '' } }); load(); }
+    catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
+  };
+  if (!rows) return null;
+  return (
+    <section className="card bo-table">
+      <h3>{t('bo_support')}</h3>
+      {err && <p className="err" role="alert">{err}</p>}
+      {!rows.length && <p className="muted">{t('bo_noTickets')}</p>}
+      {rows.length > 0 && <div className="tscroll"><table>
+        <thead><tr><th>#</th><th>{t('bo_customer')}</th><th>{t('bo_topic')}</th><th>{t('bo_fromChat')}</th><th>{t('bo_status')}</th><th>{t('bo_resolutionNote')}</th><th /></tr></thead>
+        <tbody>{rows.map((x) => (
+          <tr key={x.id}>
+            <td>{x.number}<br /><small className="muted">{fmtDate(lang, x.created_at.slice(0, 10))}</small></td>
+            <td>{x.customer_name || x.customer_code}<br /><small className="muted" dir="ltr">{x.customer_phone}</small>{x.order_number && <><br /><small className="muted">{x.order_number}</small></>}</td>
+            <td>{t(`topic_${x.topic}` as any)}</td>
+            <td className="note-cell"><small>{x.note}</small></td>
+            <td><span className={`sbadge ${x.status === 'resolved' ? 's-delivered' : x.status === 'in_progress' ? 's-loaded' : 's-placed'}`}>{t(`ticket_${x.status}` as any)}</span></td>
+            <td>{x.status === 'resolved' ? <small>{x.resolution_note}</small> : <input className="tbl-input wide" value={notes[x.id] ?? ''} onChange={(e) => setNotes({ ...notes, [x.id]: e.target.value })} aria-label={`${x.number} ${t('bo_resolutionNote')}`} />}</td>
+            <td className="row">{x.status === 'open' && <button className="btn btn-ghost btn-sm" onClick={() => set(x.id, 'in_progress')}>{t('bo_startWork')}</button>}
+              {x.status !== 'resolved' && <button className="btn btn-sm" onClick={() => set(x.id, 'resolved')}>{t('bo_resolve')}</button>}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>}
+    </section>
+  );
+}

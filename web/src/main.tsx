@@ -4,7 +4,7 @@ import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { AppProvider } from './state';
 import { Footer, Header, RequireLogin } from './components';
-import { Account, Checkout, Home, Login, OrderDetail, Orders, Shop, Subscribe } from './pages/customer';
+import { Account, Checkout, Help, Home, Login, OrderDetail, Orders, Shop, Subscribe } from './pages/customer';
 import { Admin } from './pages/admin';
 import './styles.css';
 
@@ -28,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/orders" element={<Site><RequireLogin><Orders /></RequireLogin></Site>} />
           <Route path="/orders/:id" element={<Site><RequireLogin><OrderDetail /></RequireLogin></Site>} />
           <Route path="/account" element={<Site><RequireLogin><Account /></RequireLogin></Site>} />
+          <Route path="/help" element={<Site><RequireLogin><Help /></RequireLogin></Site>} />
           <Route path="*" element={<Site><Home /></Site>} />
         </Routes>
       </BrowserRouter>

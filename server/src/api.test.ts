@@ -289,3 +289,44 @@ test('offers: 10+1 promotion adds a free bottle, 10-pack bundle ships 11 bottles
   assert.equal(q4.lines.some((l: any) => l.free), false);
   await call('PATCH', '/api/admin/bundles/r189x10', { priceBaisa: 10000 }, admin);
 });
+
+test('help: customer reports a problem on an order, back office resolves it', async () => {
+  const token = (await call('POST', '/api/auth/verify', { phone: DEMO_PHONE, code: '1234' })).body.token;
+  const orders = (await call('GET', '/api/orders', undefined, token)).body;
+  const bad = await call('POST', '/api/support', { topic: 'other', note: '' }, token);
+  assert.equal(bad.body.error, 'note_required');
+  const r = await call('POST', '/api/support', { orderId: orders[0].id, topic: 'damaged_bottle', note: 'Cap was cracked' }, token);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.match(r.body.number, /^HLP-\d{5}$/);
+  const mine = (await call('GET', '/api/support', undefined, token)).body;
+  assert.equal(mine[0].order_number, orders[0].number);
+
+  const admin = (await call('POST', '/api/admin/login', { password: 'barzman-demo' })).body.token;
+  assert.ok((await call('GET', '/api/admin/summary', undefined, admin)).body.openTickets >= 1);
+  const list = (await call('GET', '/api/admin/support?status=open', undefined, admin)).body;
+  assert.ok(list.some((x: any) => x.id === r.body.id));
+  assert.equal((await call('PATCH', `/api/admin/support/${r.body.id}`, { status: 'resolved' }, admin)).body.error, 'note_required');
+  const done = await call('PATCH', `/api/admin/support/${r.body.id}`, { status: 'resolved', resolutionNote: 'Replacement bottle on next delivery' }, admin);
+  assert.equal(done.body.status, 'resolved');
+  // Customers cannot read the back office list.
+  assert.equal((await call('GET', '/api/admin/support', undefined, token)).status, 401);
+});
+
+test('help chat bot answers from the customer\'s own data', async () => {
+  const token = (await call('POST', '/api/auth/verify', { phone: DEMO_PHONE, code: '1234' })).body.token;
+  const menu = (await call('POST', '/api/help/chat', {}, token)).body;
+  assert.equal(menu.intent, 'menu');
+  assert.ok(menu.quick.includes('order_status'));
+  const st = (await call('POST', '/api/help/chat', { text: 'where is my order', lang: 'en' }, token)).body;
+  assert.equal(st.intent, 'order_status');
+  assert.match(st.text, /BZ-\d{6}-\d{4}/);
+  const bal = (await call('POST', '/api/help/chat', { intent: 'balances', lang: 'ar' }, token)).body;
+  assert.match(bal.text, /رصيد المحفظة/);
+  const slot = (await call('POST', '/api/help/chat', { intent: 'next_slot' }, token)).body;
+  assert.match(slot.text, /\d{4}-\d{2}-\d{2}/);
+  const fee = (await call('POST', '/api/help/chat', { text: 'delivery fee?' }, token)).body;
+  assert.match(fee.text, /OMR 1\.000/);
+  const off = (await call('POST', '/api/help/chat', { intent: 'offers' }, token)).body;
+  assert.match(off.text, /Buy 10 get 1 free/);
+  assert.equal((await call('POST', '/api/help/chat', { intent: 'talk_person' }, token)).body.handover, true);
+});
