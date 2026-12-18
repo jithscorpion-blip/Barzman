@@ -28,7 +28,8 @@
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION"
-      ]
+      ],
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -44,6 +45,7 @@
     ],
     "extra": {
       "apiUrl": "http://localhost:3000"
-    }
+    },
+    "owner": "jithin_scorp"
   }
 }
