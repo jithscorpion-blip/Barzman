@@ -119,7 +119,7 @@ export function Planning({ token }: Tok) {
                 <h4>{t('bo_unassigned')} · {plan.unassigned.length}</h4>
                 {plan.unassigned.map((s: any) => (
                   <div key={s.id} className="stoprow"><span className="seq">!</span><span>{s.number} · {s.area_en}<br /><small className="muted">{slotLabel(s.slot)} · {s.summary}</small></span>
-                    {!plan.frozen && <MoveSel runs={plan.runs} value={0} onChange={(d) => act('/api/admin/plan/move', { orderId: s.id, driverId: d })} />}</div>
+                    {!plan.frozen && <MoveSel runs={plan.runs} zone={s.territory_id} value={0} onChange={(d) => act('/api/admin/plan/move', { orderId: s.id, driverId: d })} />}</div>
                 ))}
               </div>
             )}
@@ -127,6 +127,7 @@ export function Planning({ token }: Tok) {
               <div key={r.driverId} className={`run ${vanClass(i)}`}>
                 <h4><span className="seq">{i + 1}</span>{r.vanNo} · {r.driverName}{r.late > 0 && <span className="over-pill">{t('bo_late', { n: r.late })}</span>}{r.overEf > 0 && <span className="over-pill">{t('bo_over', { n: `EF ${r.overEf}` })}</span>}{r.overShift > 0 && <span className="over-pill">{t('bo_over', { n: t('bo_minutes', { n: r.overShift }) })}</span>}</h4>
                 <small className="muted">{t('bo_stops')} {r.stops.length}{r.stops.length > 0 && <> · {t('bo_depart')} {hhmm(r.departMin)} · {t('bo_back')} {hhmm(r.returnMin)} · {t('bo_drive', { n: r.driveMin })}</>}</small>
+                <br /><small className="muted">{t('bo_territory')}: {r.territory ? (lang === 'ar' ? r.territory.name_ar : r.territory.name_en) : t('bo_territoryNone')}{r.territoryPinned && ` · ${t('bo_territoryPinned')}`}</small>{r.mixed > 0 && <span className="over-pill">{t('bo_mixed', { n: r.mixed })}</span>}
                 {r.offSlots.length > 0 && <><br /><small className="muted">{t('bo_offDuty')}: {r.offSlots.map(slotLabel).join(', ')}</small></>}
                 {r.stops.length > 0 && <div className={r.overShift > 0 ? 'meter over' : 'meter'}><i style={{ width: `${Math.min(100, (100 * (r.returnMin - r.departMin)) / r.maxShiftMin)}%` }} /></div>}
                 <small className="muted">{t('bo_efUsed', { u: r.ef.toFixed(1), c: r.capEf })}</small>
@@ -135,7 +136,7 @@ export function Planning({ token }: Tok) {
                   <div key={s.id} className="stoprow">
                     <span className="seq">{s.seq}</span>
                     <span className={s.late ? 'err' : ''}>{hhmm(s.etaMin)} · {s.number} · {s.area_en}<br /><small className="muted">{slotLabel(s.slot)} · {s.customer_name || s.customer_code} · {s.summary} · EF {s.ef}</small></span>
-                    {!plan.frozen && ['placed', 'confirmed'].includes(s.status) && <MoveSel runs={plan.runs} value={r.driverId} onChange={(d) => act('/api/admin/plan/move', { orderId: s.id, driverId: d })} />}
+                    {!plan.frozen && ['placed', 'confirmed'].includes(s.status) && <MoveSel runs={plan.runs} zone={s.territory_id} value={r.driverId} onChange={(d) => act('/api/admin/plan/move', { orderId: s.id, driverId: d })} />}
                   </div>
                 ))}
               </div>
@@ -148,12 +149,14 @@ export function Planning({ token }: Tok) {
   );
 }
 
-function MoveSel({ runs, value, onChange }: { runs: any[]; value: number; onChange: (driverId: number) => void }) {
+/** Only vans that serve the stop's territory, or have none yet, are offered: a van never mixes territories. */
+function MoveSel({ runs, zone, value, onChange }: { runs: any[]; zone: string | null; value: number; onChange: (driverId: number) => void }) {
   const { t } = useApp();
+  const ok = runs.filter((r) => r.driverId === value || r.territoryId == null || r.territoryId === (zone ?? ''));
   return (
     <select value={value || ''} onChange={(e) => onChange(Number(e.target.value))} aria-label={t('bo_moveTo')}>
       {!value && <option value="">{t('bo_moveTo')}</option>}
-      {runs.map((r) => <option key={r.driverId} value={r.driverId}>{r.vanNo}</option>)}
+      {ok.map((r) => <option key={r.driverId} value={r.driverId}>{r.vanNo}</option>)}
     </select>
   );
 }
@@ -233,8 +236,9 @@ export function Roster({ token }: Tok) {
   const { t, lang } = useApp();
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
+  const [terr, setTerr] = useState<any[]>([]);
   const load = async () => setData(await api('/api/admin/roster', { token }));
-  useEffect(() => { load(); }, [token]);
+  useEffect(() => { load(); api('/api/admin/territories', { token }).then((r) => setTerr(r.territories)); }, [token]);
   const off = useMemo(() => new Set((data?.off ?? []).map((o: any) => `${o.day}|${o.driver_id}|${o.slot_id}`)), [data]);
   const stops = (day: string, d: number, s: string) => data.load.find((l: any) => l.day === day && l.driver_id === d && l.slot_id === s)?.stops ?? 0;
   const toggle = async (day: string, driverId: number, slotId: string) => {
@@ -251,14 +255,19 @@ export function Roster({ token }: Tok) {
       <section className="card bo-table">
         <h3>{t('bo_trucks')}</h3>
         <div className="tscroll"><table>
-          <thead><tr><th>{t('van')}</th><th>{t('driver')}</th><th>{t('bo_pallets')}</th><th>{t('bo_capacity')}</th><th>{t('bo_onDuty')}</th></tr></thead>
+          <thead><tr><th>{t('van')}</th><th>{t('driver')}</th><th>{t('bo_pallets')}</th><th>{t('bo_capacity')}</th><th>{t('bo_territory')}</th><th>{t('bo_onDuty')}</th></tr></thead>
           <tbody>{data.drivers.map((d: any) => (
             <tr key={d.id}><td>{d.van_no}</td><td>{d.name}</td>
               <td><input className="tbl-input" type="number" min={1} max={30} defaultValue={d.pallets} aria-label={`${d.van_no} ${t('bo_pallets')}`} onBlur={(e) => Number(e.target.value) !== d.pallets && patch(d.id, { pallets: Number(e.target.value) })} /></td>
               <td>{d.pallets * data.baseUpp}</td>
+              <td><select value={d.territory_id ?? ''} aria-label={`${d.van_no} ${t('bo_territory')}`} onChange={(e) => patch(d.id, { territoryId: e.target.value || null })}>
+                <option value="">{t('bo_territoryAuto')}</option>
+                {terr.map((x) => <option key={x.id} value={x.id}>{lang === 'ar' ? x.name_ar : x.name_en}</option>)}
+              </select></td>
               <td><input type="checkbox" checked={d.active} onChange={(e) => patch(d.id, { active: e.target.checked })} aria-label={`${d.van_no} ${t('bo_onDuty')}`} style={{ width: 22, height: 22 }} /></td></tr>
           ))}</tbody>
         </table></div>
+        <small className="muted">{t('bo_territoryHint')}</small>
         {err && <p className="err">{err}</p>}
       </section>
       <section className="card bo-table">
@@ -359,12 +368,14 @@ export function Settings({ token }: Tok) {
   const [wh, setWh] = useState<any>(null);
   const [slots, setSlots] = useState<any[]>([]);
   const [cfg, setCfg] = useState<Record<string, number> | null>(null);
+  const [terr, setTerr] = useState<{ territories: any[]; areas: any[] } | null>(null);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   useEffect(() => {
     api('/api/admin/warehouses', { token }).then((w) => setWh(w[0]));
     api('/api/admin/slots', { token }).then(setSlots);
     api('/api/admin/settings', { token }).then(setCfg);
+    api('/api/admin/territories', { token }).then(setTerr);
   }, [token]);
   const run = async (fn: () => Promise<void>) => { setMsg(''); setErr(''); try { await fn(); setMsg(t('bo_saved')); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } };
   const toMin = (v: string) => { const [h, m] = v.split(':').map(Number); return h * 60 + (m || 0); };
@@ -408,6 +419,23 @@ export function Settings({ token }: Tok) {
         {msg && <p className="ok" role="status">{msg}</p>}
         {err && <p className="err" role="alert">{err}</p>}
       </section>
+      {terr && (
+        <section className="card">
+          <h3>{t('bo_territories')}</h3>
+          <small className="muted">{t('bo_territoryHint')}</small>
+          <table><thead><tr><th>{t('bo_area')}</th><th>{t('bo_territory')}</th></tr></thead>
+            <tbody>{terr.areas.map((a) => (
+              <tr key={a.id}><td>{lang === 'ar' ? a.name_ar : a.name_en}</td>
+                <td><select value={a.territory_id ?? ''} aria-label={`${a.name_en} ${t('bo_territory')}`} onChange={(e) => run(async () => {
+                  await api(`/api/admin/areas/${a.id}`, { token, method: 'PATCH', body: { territoryId: e.target.value } });
+                  setTerr({ ...terr, areas: terr.areas.map((x) => (x.id === a.id ? { ...x, territory_id: e.target.value } : x)) });
+                })}>
+                  {!a.territory_id && <option value="">-</option>}
+                  {terr.territories.map((x) => <option key={x.id} value={x.id}>{lang === 'ar' ? x.name_ar : x.name_en}</option>)}
+                </select></td></tr>
+            ))}</tbody></table>
+        </section>
+      )}
     </div>
   );
 }

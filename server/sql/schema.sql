@@ -250,3 +250,14 @@ create table if not exists plan_freeze (
   primary key (day, slot_id, warehouse_id)
 );
 create index if not exists orders_plan_idx on orders(delivery_date, slot_id, warehouse_id);
+
+-- v4: territories. Each area belongs to one territory; a van serves one territory per day, either
+-- the one it is pinned to or (unpinned) the territory of its first stop.
+create table if not exists territories (
+  id      text primary key,
+  name_en text not null,
+  name_ar text not null,
+  sort    int  not null default 0
+);
+alter table areas add column if not exists territory_id text references territories(id);
+alter table drivers add column if not exists territory_id text references territories(id);

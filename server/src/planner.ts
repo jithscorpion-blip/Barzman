@@ -5,6 +5,11 @@
 // stop is late if the van cannot arrive before its slot ends. A booking fits a van if, after adding
 // it, no stop on that van is late and the day's load stays within the van's EF capacity.
 //
+// Territories: every stop belongs to a territory (from its area). A van serves one territory per
+// day: either the one it is pinned to, or, for an unpinned van, the territory of its first stop.
+// Stops of another territory never go on that van, and a territory opens a free van only when its
+// own vans are full.
+//
 // Travel time: real road-network driving times between 25 anchor points (Mapbox Matrix, see
 // roadmatrix.ts), times a truck factor, plus a short local leg from each stop to its anchor. Stops
 // within 2 km of each other, or sharing an anchor, use the local estimate only. A stop far from every
@@ -20,8 +25,9 @@ export type Pt = { lat: number; lng: number };
  */
 export type PlanCfg = { truckFactor: number; roadFactor: number; urbanKmh: number; highwayKmh: number; urbanKm: number; maxShiftMin?: number };
 /** winStart / winEnd: the booked slot, in minutes after midnight. */
-export type Stop = Pt & { id: number; serviceMin: number; ef: number; winStart: number; winEnd: number };
-export type Van = { driverId: number; capEf: number; stops: Stop[] };
+export type Stop = Pt & { id: number; serviceMin: number; ef: number; winStart: number; winEnd: number; zone?: string | null };
+/** zone: the territory the van is pinned to; null or missing means it takes its first stop's territory. */
+export type Van = { driverId: number; capEf: number; stops: Stop[]; zone?: string | null };
 
 export type Route = {
   driverId: number;
@@ -161,14 +167,45 @@ export function fits(r: Route, cfg?: PlanCfg): boolean {
   return r.late === 0 && r.ef <= r.capEf + 1e-9 && shiftOk;
 }
 
+const zoneOf = (s: Stop) => s.zone ?? '';
+
+/** The territory a van serves today: its pin, else the most common territory among its stops, else none yet. */
+export function vanZone(v: Van): string | null {
+  if (v.zone) return v.zone;
+  if (!v.stops.length) return null;
+  const n = new Map<string, number>();
+  for (const s of v.stops) n.set(zoneOf(s), (n.get(zoneOf(s)) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+}
+
+/**
+ * Vans that may take this stop, best group first: vans already serving its territory, then free
+ * unpinned vans. Vans serving another territory are never offered.
+ */
+export function territoryTiers(vans: Van[], stop: Stop): Van[][] {
+  const z = zoneOf(stop);
+  const own = vans.filter((v) => vanZone(v) === z);
+  const free = vans.filter((v) => vanZone(v) === null);
+  return [own, free].filter((g) => g.length);
+}
+
 /** Minutes the van spends out of the warehouse; the planner tries to keep this small. */
 const dayCost = (r: Route) => (r.stops.length ? r.returnMin - r.departMin : 0);
 
 /**
- * Best van for a new stop: the one whose day grows least once the stop is added, among vans that
- * still reach every stop inside its slot and stay under their EF load. Null means the slot is full.
+ * Best van for a new stop. Only vans of the stop's territory count (then free vans, if those are
+ * full); among them, the one whose day grows least while every stop stays inside its slot, the load
+ * within EF and the day within the shift limit. Null means the slot is full for that territory.
  */
 export function bestInsertion(depot: Pt, vans: Van[], stop: Stop, cfg: PlanCfg) {
+  for (const group of territoryTiers(vans, stop)) {
+    const best = cheapestFit(depot, group, stop, cfg);
+    if (best) return best;
+  }
+  return null;
+}
+
+function cheapestFit(depot: Pt, vans: Van[], stop: Stop, cfg: PlanCfg) {
   let best: { driverId: number; addedMin: number; route: Route } | null = null;
   for (const v of vans) {
     const before = dayCost(buildRoute(depot, v, cfg));
@@ -195,22 +232,27 @@ export function countFits(depot: Pt, vans: Van[], stop: Stop, cfg: PlanCfg, max:
 }
 
 /**
- * Full re-plan: earliest slot first, farthest stops first, each into the eligible van it lengthens
- * least. A stop that fits nowhere goes to the eligible van where it does least harm and is flagged,
- * so nothing is dropped. Vans may already carry pinned stops (orders loaded on the van); only
- * `stops` are re-assigned.
+ * Full re-plan, one territory at a time (busiest first, so it claims free vans first): earliest slot
+ * first, farthest stops first, each into the van of its territory it lengthens least. A stop that
+ * fits nowhere goes to the van of its territory where it does least harm and is flagged; with no van
+ * for its territory at all it stays unassigned rather than joining another territory. Vans may
+ * already carry pinned stops (orders loaded on the van); only `stops` are re-assigned.
  */
 export function replan(depot: Pt, vans: Van[], stops: Stop[], cfg: PlanCfg, eligible: (s: Stop) => number[] = () => vans.map((v) => v.driverId)) {
   const work: Van[] = vans.map((v) => ({ ...v, stops: [...v.stops] }));
   const overflow: number[] = [];
   const unassigned: number[] = [];
-  const ordered = [...stops].sort((a, b) => a.winStart - b.winStart || distanceKm(depot, b) - distanceKm(depot, a) || a.id - b.id);
+  const load = new Map<string, number>();
+  for (const s of stops) load.set(zoneOf(s), (load.get(zoneOf(s)) ?? 0) + s.serviceMin + 30);
+  const ordered = [...stops].sort((a, b) => (load.get(zoneOf(b))! - load.get(zoneOf(a))!) || zoneOf(a).localeCompare(zoneOf(b))
+    || a.winStart - b.winStart || distanceKm(depot, b) - distanceKm(depot, a) || a.id - b.id);
   for (const s of ordered) {
     const ok = new Set(eligible(s));
-    const cands = work.filter((v) => ok.has(v.driverId));
-    if (!cands.length) { unassigned.push(s.id); continue; }
-    const ins = bestInsertion(depot, cands, s, cfg);
+    const onDuty = work.filter((v) => ok.has(v.driverId));
+    const ins = bestInsertion(depot, onDuty, s, cfg);
     if (ins) { work.find((v) => v.driverId === ins.driverId)!.stops.push(s); continue; }
+    const cands = territoryTiers(onDuty, s)[0] ?? [];
+    if (!cands.length) { unassigned.push(s.id); continue; }
     let pick = cands[0];
     let harm = Infinity;
     for (const v of cands) {

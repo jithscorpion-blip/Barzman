@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { HttpError, one, q, type Db } from './db.ts';
 import { addDays, distanceKm, omanToday } from './logic.ts';
 import {
-  bestInsertion, buildRoute, countFits, orderEf, replan, serviceMinutes, type PlanCfg, type Pt, type Stop, type Van,
+  bestInsertion, buildRoute, countFits, orderEf, replan, serviceMinutes, territoryTiers, vanZone, type PlanCfg, type Pt, type Stop, type Van,
 } from './planner.ts';
 import { DEFAULT_SETTINGS } from './seed.ts';
 
@@ -46,12 +46,12 @@ export function bookingDates(s: Settings, now = new Date()): string[] {
   return Array.from({ length: s.horizonDays }, (_, i) => addDays(today, i));
 }
 
-/** Pin of an address: its own map pin, or the centre of its area for older addresses. */
-export async function addressPoint(db: Db, addressId: number): Promise<Pt> {
-  const a = await one(db, `select coalesce(a.lat, ar.lat) as lat, coalesce(a.lng, ar.lng) as lng
+/** Pin of an address (its own map pin, or the centre of its area for older addresses) and its territory. */
+export async function addressPoint(db: Db, addressId: number): Promise<Pt & { zone: string | null }> {
+  const a = await one(db, `select coalesce(a.lat, ar.lat) as lat, coalesce(a.lng, ar.lng) as lng, ar.territory_id
     from addresses a join areas ar on ar.id=a.area_id where a.id=$1`, [addressId]);
   if (!a || a.lat == null) throw new HttpError(400, 'address_not_found');
-  return { lat: a.lat, lng: a.lng };
+  return { lat: a.lat, lng: a.lng, zone: a.territory_id };
 }
 
 export async function nearestWarehouse(db: Db, p: Pt) {
@@ -120,18 +120,18 @@ export async function dayState(db: Db, d: Day, s: Settings) {
   const drivers = await q(db, 'select * from drivers where active and warehouse_id=$1 order by id', [d.warehouseId]);
   const offRows = await q(db, 'select driver_id, slot_id from driver_off where day=$1', [d.date]);
   const off = new Set(offRows.map((o) => `${o.driver_id}|${o.slot_id}`));
-  const orders = await q(db, `select o.id, o.driver_id, o.ef, o.service_min, o.status, o.slot_id,
+  const orders = await q(db, `select o.id, o.driver_id, o.ef, o.service_min, o.status, o.slot_id, ar.territory_id,
       coalesce(a.lat, ar.lat) as lat, coalesce(a.lng, ar.lng) as lng
     from orders o join addresses a on a.id=o.address_id join areas ar on ar.id=a.area_id
     where o.delivery_date=$1 and o.warehouse_id=$2 and o.status = any($3) order by o.id`, [d.date, d.warehouseId, OPEN_STATUSES]);
   const slotById = new Map(slots.map((x) => [x.id, x]));
   const toStop = (o: any): Stop => {
     const sl = slotById.get(o.slot_id) ?? { start_min: 8 * 60, end_min: 20 * 60 };
-    return { id: o.id, lat: o.lat, lng: o.lng, ef: Number(o.ef), serviceMin: o.service_min, winStart: sl.start_min, winEnd: sl.end_min };
+    return { id: o.id, lat: o.lat, lng: o.lng, ef: Number(o.ef), serviceMin: o.service_min, winStart: sl.start_min, winEnd: sl.end_min, zone: o.territory_id };
   };
   const onDuty = (driverId: number, slotId: string) => !off.has(`${driverId}|${slotId}`);
   const vans: Van[] = drivers.map((dr) => ({
-    driverId: dr.id, capEf: dr.pallets * s.baseUpp,
+    driverId: dr.id, capEf: dr.pallets * s.baseUpp, zone: dr.territory_id,
     // A stop stays on its van only if that driver is on duty for the stop's slot.
     stops: orders.filter((o) => o.driver_id === dr.id && onDuty(dr.id, o.slot_id)).map(toStop),
   }));
@@ -183,12 +183,12 @@ export async function availability(db: Db, addressId: number, lines: { productId
   return { warehouse: { id: wh.id, name_en: wh.name_en, name_ar: wh.name_ar }, days };
 }
 
-async function draftStop(db: Db, point: Pt, lines: { productId: string; qty: number }[], s: Settings): Promise<Stop> {
+async function draftStop(db: Db, point: Pt & { zone?: string | null }, lines: { productId: string; qty: number }[], s: Settings): Promise<Stop> {
   const upp = new Map((await q(db, 'select id, upp from products')).map((p) => [p.id, p.upp]));
   const valid = lines.filter((l) => upp.has(l.productId));
   const units = valid.reduce((a, l) => a + l.qty, 0) || 1;
   return {
-    id: -1, lat: point.lat, lng: point.lng, winStart: 0, winEnd: 1440,
+    id: -1, lat: point.lat, lng: point.lng, zone: point.zone ?? null, winStart: 0, winEnd: 1440,
     ef: orderEf(valid.map((l) => ({ qty: l.qty, upp: upp.get(l.productId)! })), s.baseUpp),
     serviceMin: serviceMinutes(units, s.serviceMin, s.serviceMax),
   };
@@ -219,7 +219,9 @@ export async function reserveSlot(c: pg.PoolClient, o: {
   const ins = vans.length ? bestInsertion(st.depot, vans, stop, cfgOf(s)) : null;
   if (!ins && !o.force) throw new HttpError(409, 'slot_full');
   let driverId = ins?.driverId ?? null;
-  if (!driverId && vans.length) driverId = vans.reduce((a, v) => (v.stops.length < a.stops.length ? v : a)).driverId;
+  // Forced (subscription) booking with no space: the least busy van of its territory, else a free van, else none.
+  const sameZone = territoryTiers(vans, stop)[0] ?? [];
+  if (!driverId && sameZone.length) driverId = sameZone.reduce((a, v) => (v.stops.length < a.stops.length ? v : a)).driverId;
   return { day: d, warehouseId: wh.id, slotLabel: slotLabelOf(slot), driverId, ef: stop.ef, serviceMin: stop.serviceMin, settings: s };
 }
 
@@ -230,16 +232,20 @@ export async function planView(db: Db, d: Day) {
   const cfg = cfgOf(s);
   const info = new Map((await q(db, `select o.id, o.number, o.status, o.slot_id, o.slot, o.ef, o.service_min, o.driver_id,
       coalesce(a.lat, ar.lat) as lat, coalesce(a.lng, ar.lng) as lng, cu.name as customer_name, cu.code as customer_code,
-      ar.name_en as area_en, ar.name_ar as area_ar,
+      ar.name_en as area_en, ar.name_ar as area_ar, ar.territory_id,
       (select string_agg(p.name_en || ' x' || oi.qty, ', ') from order_items oi join products p on p.id=oi.product_id where oi.order_id=o.id) as summary
     from orders o join addresses a on a.id=o.address_id join areas ar on ar.id=a.area_id join customers cu on cu.id=o.customer_id
     where o.delivery_date=$1 and o.warehouse_id=$2 and o.status = any($3)`, [d.date, d.warehouseId, OPEN_STATUSES])).map((r) => [r.id, r]));
   const active = st.slots.filter((x) => x.active);
+  const terr = new Map((await q(db, 'select * from territories')).map((x) => [x.id, { id: x.id, name_en: x.name_en, name_ar: x.name_ar }]));
   const runs = st.vans.map((v) => {
     const dr = st.drivers.find((x) => x.id === v.driverId)!;
     const r = buildRoute(st.depot, v, cfg);
+    const zone = vanZone(v);
     return {
       driverId: dr.id, driverName: dr.name, vanNo: dr.van_no, capEf: v.capEf, ef: r.ef,
+      territoryId: zone || null, territoryPinned: !!dr.territory_id, territory: zone ? terr.get(zone) ?? null : null,
+      mixed: v.stops.filter((x) => (x.zone ?? '') !== (zone ?? '')).length,
       departMin: r.departMin, returnMin: r.returnMin, driveMin: r.driveMin, late: r.late,
       overShift: Math.max(0, r.returnMin - r.departMin - s.maxShiftMin), maxShiftMin: s.maxShiftMin,
       overEf: Math.max(0, Math.round((r.ef - v.capEf) * 10) / 10),
@@ -283,6 +289,13 @@ export async function moveOrder(c: pg.PoolClient, orderId: number, driverId: num
   if (await isFrozen(c, d)) throw new HttpError(409, 'plan_frozen');
   if (!['placed', 'confirmed'].includes(o.status)) throw new HttpError(409, 'already_loaded');
   const s = await getSettings(c);
+  // A van stays inside one territory: refuse a move onto a van that serves another one.
+  const st = await dayState(c, d, s);
+  const van = st.vans.find((v) => v.driverId === driverId);
+  if (!van) throw new HttpError(404, 'driver_not_found');
+  const mine = st.orders.find((x) => x.id === orderId)?.territory_id ?? '';
+  const vz = vanZone({ ...van, stops: van.stops.filter((x) => x.id !== orderId) });
+  if (vz !== null && vz !== mine) throw new HttpError(409, 'territory_mismatch');
   await q(c, 'update orders set driver_id=$2 where id=$1', [orderId, driverId]);
   await resequence(c, d, o.driver_id, s);
   await resequence(c, d, driverId, s);

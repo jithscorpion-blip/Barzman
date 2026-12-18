@@ -54,6 +54,14 @@ export const products = [
   },
 ];
 
+// Territories along the coast road, west to east. A van stays inside one territory for the day.
+export const TERRITORIES = [
+  { id: 'barka', en: 'Barka', ar: 'بركاء', areas: ['barka'] },
+  { id: 'seeb', en: 'Seeb and Al Mawaleh', ar: 'السيب والموالح', areas: ['maabilah', 'seeb', 'mawaleh'] },
+  { id: 'central', en: 'Al Ghubra, Bausher and Al Khuwair', ar: 'الغبرة وبوشر والخوير', areas: ['ghubra', 'bausher', 'khuwair'] },
+  { id: 'east', en: 'Qurum and Ruwi', ar: 'القرم وروي', areas: ['qurum', 'ruwi'] },
+];
+
 export const WAREHOUSE = { id: 'rumais', en: 'Rumais warehouse', ar: 'مستودع الرميس', lat: 23.680015, lng: 58.034456 };
 
 // Opening stock. 250ml is deliberately out of stock and 12L low, to show stock-out blocking.
@@ -91,7 +99,7 @@ export async function migrate() {
 
 export async function seed(reset = false) {
   if (reset) {
-    await pool.query(`drop table if exists plan_freeze, driver_off, settings, slot_templates, stock_ledger, stock, bottle_ledger, wallet_ledger, order_events, order_items, orders,
+    await pool.query(`drop table if exists territories, plan_freeze, driver_off, settings, slot_templates, stock_ledger, stock, bottle_ledger, wallet_ledger, order_events, order_items, orders,
       subscriptions, drivers, warehouses, sessions, addresses, customers, products, areas cascade`);
   }
   await migrate();
@@ -102,6 +110,12 @@ export async function seed(reset = false) {
          on conflict (id) do update set name_en=$2,name_ar=$3,route_code=$4,delivery_days=$5,slots=$6,lat=$7,lng=$8`,
         [a.id, a.en, a.ar, a.route, a.days, a.slots, a.lat, a.lng],
       );
+    }
+    let tSort = 0;
+    for (const t of TERRITORIES) {
+      await c.query(`insert into territories (id,name_en,name_ar,sort) values ($1,$2,$3,$4) on conflict (id) do nothing`, [t.id, t.en, t.ar, tSort++]);
+      // Area-to-territory is editable in the back office, so only fill it where it is still empty.
+      await c.query('update areas set territory_id=$1 where id = any($2) and territory_id is null', [t.id, t.areas]);
     }
     let sort = 0;
     for (const p of products) {

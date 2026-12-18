@@ -67,3 +67,26 @@ test('replan spreads stops over eligible vans and reports stops with no van on d
   assert.equal(r.routes.reduce((a, x) => a + x.stops.length, 0), 30);
   assert.ok(r.routes.every((x) => x.stops.length > 0));
 });
+
+test('territories: a van never mixes territories, and a territory opens a free van only when its own are full', () => {
+  const z = (id: number, lat: number, lng: number, zone: string) => ({ ...stop(id, lat, lng, 5), zone });
+  const vans = [{ driverId: 1, capEf: 1320, stops: [z(1, 23.67, 58.19, 'seeb')] }, { driverId: 2, capEf: 1320, stops: [] }, { driverId: 3, capEf: 1320, stops: [], zone: 'east' }];
+  // A Seeb stop goes on the Seeb van, even though the free van is just as close.
+  assert.equal(bestInsertion(depot, vans, z(2, 23.672, 58.192, 'seeb'), DEFAULT_CFG)?.driverId, 1);
+  // A Ruwi stop goes on the van pinned to the east, not the Seeb van.
+  assert.equal(bestInsertion(depot, vans, z(3, 23.598, 58.545, 'east'), DEFAULT_CFG)?.driverId, 3);
+  // A Ghubra stop has no van yet, so it claims the free van.
+  assert.equal(bestInsertion(depot, vans, z(4, 23.594, 58.395, 'central'), DEFAULT_CFG)?.driverId, 2);
+  // With no free van left, another territory's stop does not fit at all.
+  assert.equal(bestInsertion(depot, [vans[0], vans[2]], z(5, 23.594, 58.395, 'central'), DEFAULT_CFG), null);
+});
+
+test('replan keeps each van inside one territory', () => {
+  const zones = [['seeb', 23.67, 58.19], ['central', 23.594, 58.395], ['east', 23.605, 58.51]] as const;
+  const s = Array.from({ length: 24 }, (_, i) => { const [zone, lat, lng] = zones[i % 3]; return { ...stop(i + 1, lat + (i % 4) * 0.003, lng + (i % 5) * 0.003, 5), zone }; });
+  const vans = [1, 2, 3, 4].map((driverId) => ({ driverId, capEf: 1320, stops: [] }));
+  const r = replan(depot, vans, s, DEFAULT_CFG);
+  assert.equal(r.unassigned.length, 0);
+  for (const route of r.routes) assert.ok(new Set(route.stops.map((x) => x.zone)).size <= 1, `van ${route.driverId} mixes territories`);
+  assert.equal(r.routes.reduce((a, x) => a + x.stops.length, 0), 24);
+});

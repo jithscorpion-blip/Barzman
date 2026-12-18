@@ -746,10 +746,33 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
 
   app.patch('/api/admin/drivers/:id', async (req) => {
     await auth(req, 'admin');
-    const b = z.object({ pallets: z.number().int().min(1).max(30).optional(), active: z.boolean().optional(), warehouseId: z.string().optional() }).parse(req.body);
-    const r = await one(pool, `update drivers set pallets=coalesce($2,pallets), active=coalesce($3,active), warehouse_id=coalesce($4,warehouse_id)
-      where id=$1 returning *`, [Number((req.params as any).id), b.pallets ?? null, b.active ?? null, b.warehouseId ?? null]);
+    const b = z.object({
+      pallets: z.number().int().min(1).max(30).optional(), active: z.boolean().optional(), warehouseId: z.string().optional(),
+      territoryId: z.string().nullable().optional(), // null = auto: the van takes the territory of its first stop each day
+    }).parse(req.body);
+    if (b.territoryId && !(await one(pool, 'select 1 from territories where id=$1', [b.territoryId]))) throw new HttpError(400, 'territory_not_found');
+    const r = await one(pool, `update drivers set pallets=coalesce($2,pallets), active=coalesce($3,active), warehouse_id=coalesce($4,warehouse_id),
+      territory_id = case when $5::boolean then $6::text else territory_id end
+      where id=$1 returning *`, [Number((req.params as any).id), b.pallets ?? null, b.active ?? null, b.warehouseId ?? null,
+      b.territoryId !== undefined, b.territoryId ?? null]);
     if (!r) throw new HttpError(404, 'driver_not_found');
+    return r;
+  });
+
+  // Territories: which areas each one covers. A van serves one territory per day.
+  app.get('/api/admin/territories', async (req) => {
+    await auth(req, 'admin');
+    const territories = await q(pool, 'select * from territories order by sort, id');
+    const areas = await q(pool, 'select id, name_en, name_ar, territory_id from areas where active order by lng');
+    return { territories, areas };
+  });
+
+  app.patch('/api/admin/areas/:id', async (req) => {
+    await auth(req, 'admin');
+    const b = z.object({ territoryId: z.string() }).parse(req.body);
+    if (!(await one(pool, 'select 1 from territories where id=$1', [b.territoryId]))) throw new HttpError(400, 'territory_not_found');
+    const r = await one(pool, 'update areas set territory_id=$2 where id=$1 returning id, territory_id', [(req.params as any).id, b.territoryId]);
+    if (!r) throw new HttpError(404, 'area_not_found');
     return r;
   });
 

@@ -204,3 +204,44 @@ test('slots: fill up and auto-close, re-plan and roster', async () => {
   assert.equal(await status(), 'closed');
   await call('PATCH', `/api/admin/drivers/${roster.drivers[0].id}`, { pallets: 8 }, admin);
 });
+
+test('territories: a van never mixes areas; a pinned van keeps its territory', async () => {
+  const admin = (await call('POST', '/api/admin/login', { password: 'barzman-demo' })).body.token;
+  const roster = (await call('GET', '/api/admin/roster', undefined, admin)).body;
+  const day = roster.days[5];
+  const [v1, v2] = roster.drivers;
+  for (const d of roster.drivers.slice(2)) await call('POST', '/api/admin/roster', { day, driverId: d.id, slotId: 's1', off: true }, admin);
+  const pin = await call('PATCH', `/api/admin/drivers/${v1.id}`, { territoryId: 'east' }, admin);
+  assert.equal(pin.body.territory_id, 'east');
+  const terr = (await call('GET', '/api/admin/territories', undefined, admin)).body;
+  assert.equal(terr.areas.find((a: any) => a.id === 'qurum').territory_id, 'east');
+
+  const token = (await call('POST', '/api/auth/verify', { phone: '+968 9777 1111', code: '1234' })).body.token;
+  const addr = async (label: string, lat: number, lng: number) => (await call('POST', '/api/me/addresses', { label, lat, lng }, token)).body.addressId;
+  const qurum = await addr('Qurum', 23.6135, 58.479);
+  const seeb = await addr('Seeb', 23.6700, 58.190);
+  const ghubra = await addr('Ghubra', 23.5940, 58.395);
+  const book = (addressId: number) => call('POST', '/api/orders', { items: [{ productId: 'd189', qty: 2 }], addressId, deliveryDate: day, slot: 's1', paymentMethod: 'cod' }, token);
+
+  const a = await book(qurum);
+  const b = await book(seeb);
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  // VAN-01 is pinned to Qurum and Ruwi; the free van took Seeb. Nothing is left for Al Ghubra in that slot.
+  const c = await book(ghubra);
+  assert.equal(c.status, 409);
+  assert.equal(c.body.error, 'slot_full');
+
+  const plan = (await call('GET', `/api/admin/plan?date=${day}&warehouseId=rumais`, undefined, admin)).body;
+  const run1 = plan.runs.find((r: any) => r.driverId === v1.id);
+  const run2 = plan.runs.find((r: any) => r.driverId === v2.id);
+  assert.equal(run1.territoryId, 'east');
+  assert.equal(run2.territoryId, 'seeb');
+  assert.ok(plan.runs.every((r: any) => r.mixed === 0));
+  const seebOrder = run2.stops[0].id;
+  const move = await call('POST', '/api/admin/plan/move', { orderId: seebOrder, driverId: v1.id }, admin);
+  assert.equal(move.status, 409);
+  assert.equal(move.body.error, 'territory_mismatch');
+
+  await call('PATCH', `/api/admin/drivers/${v1.id}`, { territoryId: null }, admin);
+});
