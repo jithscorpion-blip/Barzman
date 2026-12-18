@@ -1,0 +1,193 @@
+// Shared copy for the website, back office and mobile app. Keep keys in sync in both languages.
+export type Lang = 'en' | 'ar';
+
+const en = {
+  brandTag: 'for every moment',
+  nav_shop: 'Shop',
+  nav_subscribe: 'Subscriptions',
+  nav_how: 'How it works',
+  nav_orders: 'Orders',
+  nav_account: 'Account',
+  nav_home: 'Home',
+  signIn: 'Sign in',
+  signOut: 'Sign out',
+  heroTitle: 'Water on your doorstep, on your schedule',
+  heroSub: "Order once or subscribe. We deliver on your area's route day, collect your empties and you track the van live.",
+  checkArea: 'Check delivery to your area',
+  seeDays: 'See delivery days',
+  deliversOn: 'Delivers on',
+  how1t: 'Order or subscribe', how1d: 'App or website. Pay by card, wallet or cash on delivery.',
+  how2t: 'Pick your route day', how2d: 'Your area has fixed delivery days, so slots are reliable.',
+  how3t: 'Track the van live', how3d: 'See the driver on the map and your arrival time.',
+  how4t: 'Swap your empties', how4d: 'Hand over empties; your bottle balance updates instantly.',
+  gallonTitle: '18.9L bottles for home and office',
+  gallonSub: 'Two ways to get your 5-gallon water. Both fit standard coolers and dispensers.',
+  bestValue: 'Best value', noReturn: 'No return needed',
+  shopWater: 'Shop water', seeAll: 'See all products',
+  add: 'Add', subscribe: 'Subscribe', orderNow: 'Order now',
+  neverRunOut: 'Never run out',
+  neverRunOutSub: 'Choose bottles and frequency. We deliver on your route day and swap your empties. Pause or change any time.',
+  startSub: 'Start a subscription',
+  chipBottles: 'Empty-bottle balance in the app', chipWallet: 'Wallet and coupon books', chipTrack: 'Live van tracking',
+  bizTitle: 'Offices and businesses', bizSub: 'Coolers and dispensers, monthly statements, credit terms and one account for every branch.',
+  talkTeam: 'Talk to our team',
+  appTitle: 'Get the Barzman app', appSub: 'Order, swap empties and track your van from your phone. iOS and Android.',
+  demoNote: 'Demo build with test data and test payments. Not a live service.',
+  all: 'All', gallons: '18.9L', bottles: '12L', packs: 'Packs',
+  cart: 'Cart', cartEmpty: 'Your cart is empty.', items: 'items', checkout: 'Checkout',
+  deliveryAddress: 'Delivery address', deliveryDay: 'Delivery day', timeSlot: 'Time slot',
+  payWith: 'Pay with', wallet: 'Wallet', card: 'Card', cod: 'Cash on delivery',
+  cardNumber: 'Card number', testCardHint: 'Test card 4242 4242 4242 4242. Use 4000 0000 0000 0002 to see a decline.',
+  goods: 'Water', deposit: 'Bottle deposit (refundable)', total: 'Total',
+  swapNote: 'Swap {e} empties with the driver.', depositNote: '{n} new returnable bottle(s) carry a refundable deposit.',
+  placeOrder: 'Place order', placing: 'Placing order…',
+  addAddress: 'Add address', area: 'Area', building: 'Building / villa', notes: 'Directions for the driver', label: 'Label',
+  save: 'Save',
+  phone: 'Mobile number', sendCode: 'Send code', code: 'Verification code', verify: 'Verify', yourName: 'Your name',
+  demoCode: 'Demo code: {c}', demoLogin: 'Use demo account',
+  orders: 'Your orders', noOrders: 'No orders yet.', order: 'Order', viewOrder: 'View',
+  status_placed: 'Order placed', status_confirmed: 'Order confirmed', status_loaded: 'Loaded on van',
+  status_out_for_delivery: 'Out for delivery', status_delivered: 'Delivered', status_cancelled: 'Cancelled', status_failed: 'Delivery failed',
+  pay_pending: 'Payment pending', pay_paid: 'Paid', pay_refunded: 'Refunded',
+  arriving: 'Arriving {t}', onTheWay: 'On the way · {n} stops before you', driver: 'Driver', van: 'Van',
+  cancelOrder: 'Cancel order', keepEmpties: 'Keep {n} empties ready',
+  emptiesWithYou: 'Empty bottles with you', depositHeld: 'Deposit held', walletBalance: 'Wallet balance',
+  topUp: 'Top up', topUpWallet: 'Top up wallet', amount: 'Amount',
+  bottleLedger: 'Bottle history', walletLedger: 'Wallet history',
+  nextDelivery: 'Next delivery', subscription: 'Subscription', manage: 'Manage', orderAgain: 'Order again',
+  greeting: 'Hello', deliverTo: 'Deliver to',
+  subTitle: 'Water subscription', bottlesPerDelivery: 'Bottles per delivery', howOften: 'How often',
+  weekly: 'Weekly', biweekly: 'Every 2 weeks', monthly: 'Monthly', deliveryDayArea: 'Delivery day for your area',
+  perDelivery: 'Per delivery', startSubscription: 'Start subscription', product: 'Product',
+  activeSub: 'Active subscription', pause: 'Pause', resume: 'Resume', cancel: 'Cancel', paused: 'Paused', active: 'Active',
+  nextOn: 'Next on {d}', swapEach: 'Swap: return {n} empties to the driver at each delivery.',
+  returnableVs: 'Returnable vs disposable',
+  returnableVsBody: 'Returnable: refundable deposit on your first bottle, then swap empties each delivery. Disposable: no deposit, nothing to return.',
+  signInToContinue: 'Sign in to continue', back: 'Back',
+  err_insufficient_wallet: 'Wallet balance is too low. Top up or pick another payment.',
+  err_card_declined: 'Test card declined.', err_card_invalid: 'Card number is not valid.',
+  err_wrong_code: 'Wrong code.', err_generic: 'Something went wrong. Try again.',
+  orderPlaced: 'Order placed', subStarted: 'Subscription started. Your first delivery is booked.',
+  days: 'Sun,Mon,Tue,Wed,Thu,Fri,Sat',
+  account: 'Account', language: 'Language',
+  // back office
+  bo_title: 'Back office', bo_orders: 'Order queue', bo_customers: 'Customers', bo_password: 'Back-office password',
+  bo_today: 'Today', bo_open: 'Open', bo_dueToday: 'Due today', bo_emptiesToCollect: 'Empties to collect',
+  bo_activeSubs: 'Active subscriptions', bo_bottlesOut: 'Bottles at customers', bo_runSubs: 'Generate subscription orders',
+  bo_next: 'Move to', bo_deliver: 'Mark delivered', bo_emptiesCollected: 'Empties collected', bo_filterDate: 'Delivery date',
+  bo_route: 'Route', bo_customer: 'Customer', bo_items: 'Items', bo_payment: 'Payment', bo_status: 'Status',
+  bo_fail: 'Mark failed', bo_refresh: 'Refresh',
+};
+
+export type Key = keyof typeof en;
+
+const ar: Record<Key, string> = {
+  brandTag: 'لكل لحظة',
+  nav_shop: 'تسوّق', nav_subscribe: 'الاشتراكات', nav_how: 'كيف نعمل', nav_orders: 'الطلبات', nav_account: 'الحساب', nav_home: 'الرئيسية',
+  signIn: 'تسجيل الدخول', signOut: 'تسجيل الخروج',
+  heroTitle: 'المياه على باب بيتك، في موعدك',
+  heroSub: 'اطلب مرة واحدة أو اشترك. نوصل في يوم خط منطقتك، ونستلم القوارير الفارغة، وتتابع الشاحنة مباشرة.',
+  checkArea: 'تحقق من التوصيل لمنطقتك', seeDays: 'أيام التوصيل', deliversOn: 'التوصيل أيام',
+  how1t: 'اطلب أو اشترك', how1d: 'التطبيق أو الموقع. ادفع بالبطاقة أو المحفظة أو نقداً عند الاستلام.',
+  how2t: 'اختر يوم الخط', how2d: 'لمنطقتك أيام توصيل ثابتة، لذلك المواعيد موثوقة.',
+  how3t: 'تابع الشاحنة مباشرة', how3d: 'شاهد السائق على الخريطة ووقت وصوله.',
+  how4t: 'استبدل الفارغة', how4d: 'سلّم القوارير الفارغة ويتحدث رصيدك فوراً.',
+  gallonTitle: 'قوارير ١٨٫٩ لتر للمنزل والمكتب', gallonSub: 'طريقتان للحصول على مياه ٥ جالون. كلاهما يناسب البرادات والموزعات.',
+  bestValue: 'الأفضل قيمة', noReturn: 'بدون إرجاع',
+  shopWater: 'تسوّق المياه', seeAll: 'كل المنتجات',
+  add: 'أضف', subscribe: 'اشترك', orderNow: 'اطلب الآن',
+  neverRunOut: 'لا تنفد المياه أبداً',
+  neverRunOutSub: 'اختر عدد القوارير والتكرار. نوصل في يوم خطك ونستبدل الفارغة. أوقف أو عدّل في أي وقت.',
+  startSub: 'ابدأ اشتراكاً',
+  chipBottles: 'رصيد القوارير الفارغة في التطبيق', chipWallet: 'المحفظة ودفاتر القسائم', chipTrack: 'تتبع الشاحنة مباشرة',
+  bizTitle: 'المكاتب والشركات', bizSub: 'برادات وموزعات، كشوف شهرية، تسهيلات ائتمانية وحساب واحد لكل الفروع.',
+  talkTeam: 'تواصل مع فريقنا',
+  appTitle: 'حمّل تطبيق برزمان', appSub: 'اطلب واستبدل الفارغة وتابع الشاحنة من هاتفك. iOS وأندرويد.',
+  demoNote: 'نسخة تجريبية ببيانات ومدفوعات اختبار. ليست خدمة فعلية.',
+  all: 'الكل', gallons: '١٨٫٩ لتر', bottles: '١٢ لتر', packs: 'عبوات',
+  cart: 'السلة', cartEmpty: 'سلتك فارغة.', items: 'منتجات', checkout: 'إتمام الطلب',
+  deliveryAddress: 'عنوان التوصيل', deliveryDay: 'يوم التوصيل', timeSlot: 'الفترة',
+  payWith: 'الدفع عبر', wallet: 'المحفظة', card: 'البطاقة', cod: 'الدفع عند الاستلام',
+  cardNumber: 'رقم البطاقة', testCardHint: 'بطاقة اختبار 4242 4242 4242 4242. استخدم 4000 0000 0000 0002 لرؤية الرفض.',
+  goods: 'المياه', deposit: 'تأمين القوارير (مسترد)', total: 'الإجمالي',
+  swapNote: 'استبدل {e} قوارير فارغة مع السائق.', depositNote: '{n} قارورة جديدة قابلة للإرجاع عليها تأمين مسترد.',
+  placeOrder: 'تأكيد الطلب', placing: 'جارٍ تأكيد الطلب…',
+  addAddress: 'إضافة عنوان', area: 'المنطقة', building: 'المبنى / الفيلا', notes: 'إرشادات للسائق', label: 'التسمية',
+  save: 'حفظ',
+  phone: 'رقم الهاتف', sendCode: 'إرسال الرمز', code: 'رمز التحقق', verify: 'تحقق', yourName: 'اسمك',
+  demoCode: 'الرمز التجريبي: {c}', demoLogin: 'استخدم الحساب التجريبي',
+  orders: 'طلباتك', noOrders: 'لا توجد طلبات بعد.', order: 'الطلب', viewOrder: 'عرض',
+  status_placed: 'تم استلام الطلب', status_confirmed: 'تم تأكيد الطلب', status_loaded: 'تم التحميل على الشاحنة',
+  status_out_for_delivery: 'في الطريق إليك', status_delivered: 'تم التوصيل', status_cancelled: 'ملغي', status_failed: 'تعذر التوصيل',
+  pay_pending: 'الدفع معلق', pay_paid: 'مدفوع', pay_refunded: 'مسترد',
+  arriving: 'الوصول {t}', onTheWay: 'في الطريق · {n} محطات قبلك', driver: 'السائق', van: 'الشاحنة',
+  cancelOrder: 'إلغاء الطلب', keepEmpties: 'جهّز {n} قوارير فارغة',
+  emptiesWithYou: 'القوارير الفارغة لديك', depositHeld: 'التأمين المحتجز', walletBalance: 'رصيد المحفظة',
+  topUp: 'شحن', topUpWallet: 'شحن المحفظة', amount: 'المبلغ',
+  bottleLedger: 'سجل القوارير', walletLedger: 'سجل المحفظة',
+  nextDelivery: 'التوصيل القادم', subscription: 'اشتراك', manage: 'إدارة', orderAgain: 'اطلب مجدداً',
+  greeting: 'مرحباً', deliverTo: 'التوصيل إلى',
+  subTitle: 'اشتراك المياه', bottlesPerDelivery: 'القوارير في كل توصيلة', howOften: 'التكرار',
+  weekly: 'أسبوعياً', biweekly: 'كل أسبوعين', monthly: 'شهرياً', deliveryDayArea: 'يوم التوصيل لمنطقتك',
+  perDelivery: 'لكل توصيلة', startSubscription: 'ابدأ الاشتراك', product: 'المنتج',
+  activeSub: 'الاشتراك الحالي', pause: 'إيقاف مؤقت', resume: 'استئناف', cancel: 'إلغاء', paused: 'متوقف', active: 'فعّال',
+  nextOn: 'القادم {d}', swapEach: 'استبدال: سلّم {n} قوارير فارغة للسائق في كل توصيلة.',
+  returnableVs: 'قابلة للإرجاع أم للاستخدام مرة واحدة',
+  returnableVsBody: 'القابلة للإرجاع: تأمين مسترد على أول قارورة ثم استبدال الفارغة في كل توصيلة. للاستخدام مرة واحدة: بدون تأمين ولا إرجاع.',
+  signInToContinue: 'سجّل الدخول للمتابعة', back: 'رجوع',
+  err_insufficient_wallet: 'رصيد المحفظة غير كافٍ. اشحن المحفظة أو اختر طريقة دفع أخرى.',
+  err_card_declined: 'تم رفض بطاقة الاختبار.', err_card_invalid: 'رقم البطاقة غير صحيح.',
+  err_wrong_code: 'الرمز غير صحيح.', err_generic: 'حدث خطأ. حاول مرة أخرى.',
+  orderPlaced: 'تم تأكيد الطلب', subStarted: 'بدأ الاشتراك وتم حجز أول توصيلة.',
+  days: 'الأحد,الاثنين,الثلاثاء,الأربعاء,الخميس,الجمعة,السبت',
+  account: 'الحساب', language: 'اللغة',
+  bo_title: 'لوحة التشغيل', bo_orders: 'قائمة الطلبات', bo_customers: 'العملاء', bo_password: 'كلمة مرور لوحة التشغيل',
+  bo_today: 'اليوم', bo_open: 'مفتوحة', bo_dueToday: 'مستحقة اليوم', bo_emptiesToCollect: 'فارغة للاستلام',
+  bo_activeSubs: 'اشتراكات فعّالة', bo_bottlesOut: 'قوارير لدى العملاء', bo_runSubs: 'إنشاء طلبات الاشتراكات',
+  bo_next: 'نقل إلى', bo_deliver: 'تم التوصيل', bo_emptiesCollected: 'الفارغة المستلمة', bo_filterDate: 'تاريخ التوصيل',
+  bo_route: 'الخط', bo_customer: 'العميل', bo_items: 'المنتجات', bo_payment: 'الدفع', bo_status: 'الحالة',
+  bo_fail: 'تعذر التوصيل', bo_refresh: 'تحديث',
+};
+
+const dict: Record<Lang, Record<Key, string>> = { en, ar };
+
+export function t(lang: Lang, key: Key, vars?: Record<string, string | number>): string {
+  let s = dict[lang][key] ?? en[key] ?? key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
+  return s;
+}
+
+export function omr(baisa: number, lang: Lang = 'en'): string {
+  const v = (baisa / 1000).toFixed(3);
+  return lang === 'ar' ? `${v} ر.ع.` : `OMR ${v}`;
+}
+
+export function dayName(lang: Lang, day: number): string {
+  return t(lang, 'days').split(',')[day];
+}
+
+export function fmtDate(lang: Lang, iso: string): string {
+  const d = new Date(iso + (iso.length === 10 ? 'T00:00:00Z' : ''));
+  return d.toLocaleDateString(lang === 'ar' ? 'ar-OM' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+export function fmtTime(lang: Lang, iso: string): string {
+  return new Date(iso).toLocaleTimeString(lang === 'ar' ? 'ar-OM' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Muscat' });
+}
+
+export function slotLabel(slot: string): string {
+  const [a, b] = slot.split('-');
+  const h = (x: string) => {
+    const n = Number(x.slice(0, 2));
+    return `${n % 12 || 12}${n < 12 ? 'AM' : 'PM'}`;
+  };
+  return `${h(a)} – ${h(b)}`;
+}
+
+export const STATUS_STEPS = ['placed', 'confirmed', 'loaded', 'out_for_delivery', 'delivered'] as const;
+
+export type ApiError = { error: string; message?: string };
+export function errorText(lang: Lang, code?: string): string {
+  const k = `err_${code}` as Key;
+  return k in en ? t(lang, k) : t(lang, 'err_generic');
+}

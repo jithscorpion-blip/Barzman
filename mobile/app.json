@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Barzman",
+    "slug": "barzman",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "barzman",
+    "userInterfaceStyle": "light",
+    "splash": { "image": "./assets/splash-icon.png", "resizeMode": "contain", "backgroundColor": "#0A7BC2" },
+    "ios": { "supportsTablet": false, "bundleIdentifier": "om.barzman.demo" },
+    "android": {
+      "package": "om.barzman.demo",
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#0A7BC2" }
+    },
+    "web": { "favicon": "./assets/favicon.png" },
+    "plugins": ["expo-font"],
+    "extra": { "apiUrl": "http://localhost:3000" }
+  }
+}

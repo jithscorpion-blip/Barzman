@@ -1,0 +1,16 @@
+{
+  "name": "barzman",
+  "private": true,
+  "description": "Barzman water delivery demo: API + website + back office + Expo customer app",
+  "scripts": {
+    "setup": "npm --prefix server ci && npm --prefix web ci && npm --prefix mobile ci",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix server start",
+    "dev:api": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run dev",
+    "dev:app": "npm --prefix mobile start",
+    "db:reset": "npm --prefix server run db:reset",
+    "test": "npm --prefix server test",
+    "typecheck": "cd server && npx tsc --noEmit && cd ../web && npx tsc --noEmit && cd ../mobile && npx tsc --noEmit"
+  }
+}

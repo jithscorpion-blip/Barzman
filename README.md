@@ -1,0 +1,80 @@
+# Barzman water delivery: demo build
+
+Working demo of the Barzman customer website, the iOS/Android customer app and a simple back office, all on one backend.
+Built for the presentation to Barzman management. **Dummy data and test payments only. NetSuite integration is out of scope for this stage.**
+
+| Part | Folder | Stack |
+|---|---|---|
+| API + database | `server/` | TypeScript, Fastify, PostgreSQL |
+| Website + back office (`/admin`) | `web/` | React, Vite, TypeScript |
+| Customer app (iOS + Android) | `mobile/` | Expo SDK 58, React Native, TypeScript |
+| Copy (EN/AR) and formatting shared by web and app | `shared/` | TypeScript |
+
+## What the demo covers
+
+- **Catalogue**: 18.9L returnable, 18.9L disposable, 12L, 1.5L ×6, 1.0L ×12, 500ml ×24, 250ml ×30. Every price is OMR 1.000 (demo).
+- **Bottles, deposit and wallet are three separate balances.** Returnable bottles swap against empties the customer holds; bottles that cannot be swapped carry a refundable deposit (demo OMR 1.000 each). Deposit never touches the wallet. If the driver collects fewer empties than expected, the missing deposit is added to the order and collected in cash.
+- **Route-day delivery**: each area belongs to a route with fixed days and slots (e.g. Al Khuwair, MCT-01: Sun and Wed). Checkout only offers those dates.
+- **Ordering**: cart, quote (water + deposit), pay by wallet, test card or cash on delivery.
+- **Subscriptions**: product, bottles per delivery, weekly / every 2 weeks / monthly, route day and slot. The first delivery is booked immediately; the back office generates the following ones. Pause, resume, cancel.
+- **Order tracking**: placed → confirmed → loaded on van → out for delivery → delivered, with driver, van, ETA, stops before you and a stylised route map (no map API key needed; real GPS comes with the driver app in a later stage).
+- **Wallet**: test-card top-ups and a ledger. **Bottle history**: every swap and deposit change.
+- **Back office** (`/admin`): KPIs, order queue with filters, move orders through the statuses, record empties collected, cancel with refund, mark failed, customer list, generate subscription orders.
+- **Arabic and English** everywhere, right-to-left layout in Arabic. Fonts: Space Grotesk + Inter (Latin), IBM Plex Sans Arabic (Arabic).
+- **No WhatsApp channel** in this stage.
+
+### Demo logins
+
+| What | Value |
+|---|---|
+| Customer | any Omani mobile number, code **1234**; or "Use demo account" (Ahmed: 6 bottles, OMR 6.000 deposit, OMR 5.000 wallet, Al Khuwair) |
+| Back office | `/admin`, password `barzman-demo` (set `ADMIN_PASSWORD` in production) |
+| Test card | `4242 4242 4242 4242` approves, `4000 0000 0000 0002` declines |
+
+## Run it locally
+
+Needs Node 22 and PostgreSQL 14+.
+
+```bash
+createdb barzman                       # or use any Postgres URL
+export DATABASE_URL=postgres://user:pass@localhost:5432/barzman
+npm run setup                          # installs server, web and mobile
+npm run build                          # builds the website into web/dist
+npm start                              # API + website + back office on http://localhost:3000
+```
+
+The server creates the tables and demo data on first start. `npm run db:reset` wipes and re-seeds.
+
+For live-reload development run `npm run dev:api` and `npm run dev:web` (Vite on :5173, proxies `/api`).
+
+### The phone app (Expo Go, no store release)
+
+1. Install **Expo Go** on the iPhone / Android phone.
+2. Point the app at the API: the laptop's LAN address, or the hosted demo.
+   ```bash
+   cd mobile
+   EXPO_PUBLIC_API_URL=http://192.168.1.20:3000 npx expo start
+   ```
+3. Scan the QR code (Camera app on iPhone, Expo Go on Android). Phone and laptop must be on the same Wi-Fi, or use `npx expo start --tunnel`.
+
+For a TestFlight / installable Android build, set the hosted URL in `mobile/eas.json` and run `npx eas-cli@latest build --profile preview` (Android APK) or `--profile testflight` (iOS, needs an Apple Developer account).
+
+## Hosting (cheap)
+
+One Docker container serves API + website + back office, plus one PostgreSQL. `render.yaml` is a ready Render blueprint (free web service + free Postgres is enough for the presentation; move to a paid plan or an Oman/GCC host before real customers). Any host that runs Docker and Postgres works the same way: set `DATABASE_URL` (and `DATABASE_SSL=true` if the provider requires it) and `ADMIN_PASSWORD`.
+
+## Tests
+
+```bash
+npm test         # business-rule unit tests + full API journey against Postgres (resets the database)
+npm run typecheck
+```
+
+## Deliberate demo shortcuts (to replace before go-live)
+
+- OTP is fixed at 1234; no SMS provider.
+- Card payments are simulated (Luhn check + decline card). A real gateway (e.g. a local acquirer) replaces `testCharge` in `server/src/logic.ts`.
+- Van position is simulated from the "out for delivery" time (40 min drive). The driver app will send real GPS.
+- No NetSuite sync. Orders, customers, deposits and wallet are designed to map to sales orders, customers and deposit/prepayment accounts later.
+- Back office has one shared password and no user roles.
+- The mobile app uses a small built-in navigator instead of Expo Router, to keep the demo dependency-light.
