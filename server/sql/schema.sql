@@ -250,3 +250,44 @@ create table if not exists plan_freeze (
   primary key (day, slot_id, warehouse_id)
 );
 create index if not exists orders_plan_idx on orders(delivery_date, slot_id, warehouse_id);
+
+-- v4: territories. Each area belongs to one territory; a van serves one territory per day, either
+-- the one it is pinned to or (unpinned) the territory of its first stop.
+create table if not exists territories (
+  id      text primary key,
+  name_en text not null,
+  name_ar text not null,
+  sort    int  not null default 0
+);
+alter table areas add column if not exists territory_id text references territories(id);
+alter table drivers add column if not exists territory_id text references territories(id);
+
+-- v5: delivery fee, promotions and bundles
+alter table products drop constraint if exists products_category_check;
+alter table products add constraint products_category_check check (category in ('gallon','bottle','pack','bundle'));
+-- A bundle is sold as one item and ships as bundle_qty units of bundle_of (stock is kept on bundle_of).
+alter table products add column if not exists bundle_of text references products(id);
+alter table products add column if not exists bundle_qty int;
+alter table products drop constraint if exists products_bundle_chk;
+alter table products add constraint products_bundle_chk check ((bundle_of is null and bundle_qty is null) or (bundle_of is not null and bundle_qty between 2 and 100));
+
+-- Buy buy_qty of product_id, get free_qty of free_product_id (null = same product) free.
+create table if not exists promotions (
+  id              serial primary key,
+  name_en         text not null,
+  name_ar         text not null,
+  product_id      text not null references products(id),
+  buy_qty         int  not null check (buy_qty between 1 and 100),
+  free_qty        int  not null check (free_qty between 1 and 100),
+  free_product_id text references products(id),
+  active          boolean not null default true,
+  starts_on       date,
+  ends_on         date
+);
+
+alter table orders add column if not exists delivery_fee_baisa int not null default 0;
+alter table order_items add column if not exists is_free boolean not null default false;
+alter table order_items add column if not exists promo_id int references promotions(id);
+alter table order_items add column if not exists stock_product_id text references products(id);
+alter table order_items add column if not exists stock_qty int;
+update order_items set stock_product_id = product_id, stock_qty = qty where stock_product_id is null;

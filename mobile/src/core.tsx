@@ -31,6 +31,8 @@ export const productImages: Record<string, any> = {
   p05: require('../assets/products/p05.jpg'),
   p025: require('../assets/products/p025.jpg'),
 };
+/** Photo of a product: a bundle uses its base product's photo. */
+export const imageOf = (p: { id: string; bundle_of?: string | null }) => productImages[p.bundle_of ?? p.id];
 
 // ---------- Navigation (small stack + tabs, no native modules needed) ----------
 export type Route =
@@ -43,7 +45,8 @@ export const TABS = ['home', 'shop', 'orders', 'account'] as const;
 type Ctx = {
   lang: Lang; rtl: boolean; setLang: (l: Lang) => void; t: (k: Key, v?: Record<string, string | number>) => string;
   token: string | null; setToken: (t: string | null) => void; me: any; refreshMe: () => Promise<void>;
-  products: any[]; areas: any[]; slots: { id: string; label: string }[]; cart: Record<string, number>; setQty: (id: string, q: number) => void; clearCart: () => void;
+  products: any[]; areas: any[]; slots: { id: string; label: string }[];
+  promotions: any[]; delivery: { feeBaisa: number; freeFromBaisa: number } | null; cart: Record<string, number>; setQty: (id: string, q: number) => void; clearCart: () => void;
   name: (o: { name_en: string; name_ar: string }) => string;
   route: Route; go: (r: Route) => void; back: () => void; stack: Route[];
   catalogError: boolean; reloadCatalog: () => void;
@@ -56,6 +59,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [token, setTokenS] = useState<string | null>(null);
   const [me, setMe] = useState<any>(null);
   const [products, setProducts] = useState<any[]>([]);
+  const [promotions, setPromotions] = useState<any[]>([]);
+  const [delivery, setDelivery] = useState<{ feeBaisa: number; freeFromBaisa: number } | null>(null);
   const [areas, setAreas] = useState<any[]>([]);
   const [slots, setSlots] = useState<{ id: string; label: string }[]>([]);
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -70,7 +75,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   const reloadCatalog = useCallback(() => {
     setCatalogError(false);
-    api('/api/catalog').then((c) => { setProducts(c.products); setAreas(c.areas); setSlots(c.slots ?? []); }).catch(() => setCatalogError(true));
+    api('/api/catalog').then((c) => { setProducts(c.products); setAreas(c.areas); setSlots(c.slots ?? []); setPromotions(c.promotions ?? []); setDelivery(c.delivery ?? null); }).catch(() => setCatalogError(true));
   }, []);
   useEffect(reloadCatalog, [reloadCatalog]);
   // Stock can run out while items sit in the cart: trim the cart to what is still available.
@@ -96,7 +101,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(() => ({
     lang, rtl: lang === 'ar', setLang: (l) => { setLangS(l); AsyncStorage.setItem('bz.lang', l); },
-    t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, slots, cart,
+    t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, slots, promotions, delivery, cart,
     setQty: (id, q) => setCart((c) => {
       const max = Math.min(50, products.find((p) => p.id === id)?.available ?? 50);
       const n = { ...c }; if (q <= 0 || max <= 0) delete n[id]; else n[id] = Math.min(q, max); return n;
@@ -107,7 +112,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     go: (r) => setStack((s) => (TABS.includes(r.name as any) ? [r] : [...s, r])),
     back: () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)),
     catalogError, reloadCatalog,
-  }), [lang, token, me, refreshMe, products, areas, slots, cart, stack, catalogError, reloadCatalog]);
+  }), [lang, token, me, refreshMe, products, areas, slots, promotions, delivery, cart, stack, catalogError, reloadCatalog]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }
 

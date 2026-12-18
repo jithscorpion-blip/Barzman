@@ -22,15 +22,15 @@ export const areas = [
 export const products = [
   {
     id: 'r189', upp: 32, sku: 'BZ-189-RET', category: 'gallon', kind: 'returnable', pack: 1, sub: true, deposit: DEMO_DEPOSIT,
-    en: '18.9L returnable', ar: '١٨٫٩ لتر قابلة للإرجاع',
-    den: '5 gallon. Refundable deposit on your first bottle, then swap empties with the driver.',
-    dar: '٥ جالون. تأمين مسترد على أول قارورة، ثم استبدل الفارغة مع السائق.',
+    en: '5 Gallon (18.9L)', ar: '٥ جالون (١٨٫٩ لتر)',
+    den: 'Returnable bottle. Refundable deposit on your first bottle, then swap empties with the driver.',
+    dar: 'قارورة قابلة للإرجاع. تأمين مسترد على أول قارورة، ثم استبدل الفارغة مع السائق.',
   },
   {
     id: 'd189', upp: 32, sku: 'BZ-189-DIS', category: 'gallon', kind: 'disposable', pack: 1, sub: true, deposit: 0,
-    en: '18.9L disposable', ar: '١٨٫٩ لتر للاستخدام مرة واحدة',
-    den: '5 gallon. No deposit, nothing to return. Lightweight and recyclable.',
-    dar: '٥ جالون. بدون تأمين ولا حاجة للإرجاع. خفيفة وقابلة لإعادة التدوير.',
+    en: '5 Gallon (18.9L) Disposable', ar: '٥ جالون (١٨٫٩ لتر) للاستخدام مرة واحدة',
+    den: 'One-way bottle. No deposit, nothing to return. Lightweight and recyclable.',
+    dar: 'قارورة لمرة واحدة. بدون تأمين ولا حاجة للإرجاع. خفيفة وقابلة لإعادة التدوير.',
   },
   {
     id: 'b12', upp: 60, sku: 'BZ-12L', category: 'bottle', kind: 'standard', pack: 1, sub: false, deposit: 0,
@@ -54,6 +54,14 @@ export const products = [
   },
 ];
 
+// Territories along the coast road, west to east. A van stays inside one territory for the day.
+export const TERRITORIES = [
+  { id: 'barka', en: 'Barka', ar: 'بركاء', areas: ['barka'] },
+  { id: 'seeb', en: 'Seeb and Al Mawaleh', ar: 'السيب والموالح', areas: ['maabilah', 'seeb', 'mawaleh'] },
+  { id: 'central', en: 'Al Ghubra, Bausher and Al Khuwair', ar: 'الغبرة وبوشر والخوير', areas: ['ghubra', 'bausher', 'khuwair'] },
+  { id: 'east', en: 'Qurum and Ruwi', ar: 'القرم وروي', areas: ['qurum', 'ruwi'] },
+];
+
 export const WAREHOUSE = { id: 'rumais', en: 'Rumais warehouse', ar: 'مستودع الرميس', lat: 23.680015, lng: 58.034456 };
 
 // Opening stock. 250ml is deliberately out of stock and 12L low, to show stock-out blocking.
@@ -72,7 +80,18 @@ export const DEFAULT_SETTINGS: Record<string, number> = {
   roadFactor: 1.35, urbanKmh: 30, highwayKmh: 80, urbanKm: 10, // local legs and fallback
   maxShiftMin: 600, // driver's day, warehouse to warehouse
   horizonDays: 7, cutoffMin: 120, fewLeft: 3,
+  deliveryFeeBaisa: 1000, // VAT-inclusive, charged below the free-delivery threshold
+  freeDeliveryFromBaisa: 10000, // paid goods (VAT-inclusive, deposit excluded) from OMR 10.000 ship free
 };
+
+// Demo bundle and promotions; editable in the back office (seeded once).
+export const BUNDLES = [
+  { id: 'r189x10', sku: 'BZ-189-RET-10', bundleOf: 'r189', qty: 10, price: 10000, en: '5 Gallon (18.9L) 10-pack', ar: 'عبوة ١٠ × ٥ جالون (١٨٫٩ لتر)' },
+];
+export const PROMOTIONS = [
+  { en: 'Buy 10 get 1 free', ar: 'اشترِ ١٠ واحصل على ١ مجاناً', product: 'r189', buy: 10, free: 1, freeProduct: 'r189' },
+  { en: '10-pack + 1 free bottle', ar: 'عبوة ١٠ + قارورة مجانية', product: 'r189x10', buy: 1, free: 1, freeProduct: 'r189' },
+];
 
 const drivers = [
   { name: 'Salim (demo)', phone: '+968 9000 1001', van: 'VAN-01', route: 'MCT-01' },
@@ -91,7 +110,7 @@ export async function migrate() {
 
 export async function seed(reset = false) {
   if (reset) {
-    await pool.query(`drop table if exists plan_freeze, driver_off, settings, slot_templates, stock_ledger, stock, bottle_ledger, wallet_ledger, order_events, order_items, orders,
+    await pool.query(`drop table if exists promotions, territories, plan_freeze, driver_off, settings, slot_templates, stock_ledger, stock, bottle_ledger, wallet_ledger, order_events, order_items, orders,
       subscriptions, drivers, warehouses, sessions, addresses, customers, products, areas cascade`);
   }
   await migrate();
@@ -103,6 +122,12 @@ export async function seed(reset = false) {
         [a.id, a.en, a.ar, a.route, a.days, a.slots, a.lat, a.lng],
       );
     }
+    let tSort = 0;
+    for (const t of TERRITORIES) {
+      await c.query(`insert into territories (id,name_en,name_ar,sort) values ($1,$2,$3,$4) on conflict (id) do nothing`, [t.id, t.en, t.ar, tSort++]);
+      // Area-to-territory is editable in the back office, so only fill it where it is still empty.
+      await c.query('update areas set territory_id=$1 where id = any($2) and territory_id is null', [t.id, t.areas]);
+    }
     let sort = 0;
     for (const p of products) {
       await c.query(
@@ -112,6 +137,20 @@ export async function seed(reset = false) {
            pack_qty=$9,price_baisa=$10,deposit_baisa=$11,subscribable=$12,sort=$13,upp=$14`,
         [p.id, p.sku, p.en, p.ar, p.den, p.dar, p.category, p.kind, p.pack, DEMO_PRICE, p.deposit, p.sub, sort++, p.upp],
       );
+    }
+    for (const b of BUNDLES) {
+      const base = products.find((p) => p.id === b.bundleOf)!;
+      await c.query(
+        `insert into products (id,sku,name_en,name_ar,desc_en,desc_ar,category,kind,pack_qty,price_baisa,deposit_baisa,subscribable,sort,upp,bundle_of,bundle_qty)
+         values ($1,$2,$3,$4,$5,$6,'bundle',$7,1,$8,0,false,$9,$10,$11,$12) on conflict (id) do nothing`,
+        [b.id, b.sku, b.en, b.ar, `${b.qty} x ${base.en}.`, `${b.qty} × ${base.ar}.`, base.kind, b.price, sort++, base.upp, b.bundleOf, b.qty],
+      );
+    }
+    if (!(await q(c, 'select 1 from promotions limit 1')).length) {
+      for (const p of PROMOTIONS) {
+        await c.query('insert into promotions (name_en,name_ar,product_id,buy_qty,free_qty,free_product_id) values ($1,$2,$3,$4,$5,$6)',
+          [p.en, p.ar, p.product, p.buy, p.free, p.freeProduct]);
+      }
     }
     // The warehouse pin is editable in the back office, so only insert it once.
     await c.query(`insert into warehouses (id,name_en,name_ar,lat,lng) values ($1,$2,$3,$4,$5) on conflict (id) do nothing`,

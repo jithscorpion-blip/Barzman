@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp } from '../state';
-import { api, ApiErr, type Quote, type SlotDays } from '../api';
+import { api, ApiErr, imgOf, type Quote, type SlotDays } from '../api';
 import { ProductCard, StatusBadge, Stepper, Timeline, TrackMap } from '../components';
 import { AddressBook } from '../address';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, vatOf } from '../../../shared/i18n';
@@ -86,16 +86,17 @@ export function Home() {
 }
 
 export function Shop() {
-  const { t, products } = useApp();
-  const [cat, setCat] = useState<'all' | 'gallon' | 'bottle' | 'pack'>('all');
+  const { t, lang, products, delivery } = useApp();
+  const [cat, setCat] = useState<'all' | 'gallon' | 'bottle' | 'pack' | 'bundle'>('all');
   const list = products.filter((p) => cat === 'all' || p.category === cat);
   return (
     <div className="wrap page">
       <h1 className="ptitle">{t('shopWater')}</h1>
+      {delivery && delivery.freeFromBaisa > 0 && <p className="hint">{t('freeDeliveryFrom', { a: omr(delivery.freeFromBaisa, lang) })}</p>}
       <div className="tabs" role="tablist">
-        {(['all', 'gallon', 'bottle', 'pack'] as const).map((c) => (
+        {(['all', 'gallon', 'bundle', 'bottle', 'pack'] as const).filter((c) => c === 'all' || products.some((p) => p.category === c)).map((c) => (
           <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? 'tab on' : 'tab'} onClick={() => setCat(c)}>
-            {t(c === 'all' ? 'all' : c === 'gallon' ? 'gallons' : c === 'bottle' ? 'bottles' : 'packs')}
+            {t(c === 'all' ? 'all' : c === 'gallon' ? 'gallons' : c === 'bottle' ? 'bottles' : c === 'bundle' ? 'bundles' : 'packs')}
           </button>
         ))}
       </div>
@@ -187,7 +188,8 @@ export function SlotPicker({ addressId, items, date, slot, onPick, nonce }: {
 }
 
 export function Checkout() {
-  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe, refreshCatalog } = useApp();
+  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe, refreshCatalog, promotions } = useApp();
+  const promoName = (id: number | null) => { const p = promotions.find((x) => x.id === id); return p ? (lang === 'ar' ? p.name_ar : p.name_en) : ''; };
   const nav = useNavigate();
   const [addrId, setAddrId] = useState<number | null>(null);
   const addr = me?.addresses.find((a) => a.id === addrId) ?? me?.addresses[0];
@@ -231,7 +233,11 @@ export function Checkout() {
             {items.map(({ productId, qty }) => {
               const p = products.find((x) => x.id === productId);
               if (!p) return null;
-              return <div key={p.id} className="line"><img src={`/img/${p.id}.jpg`} alt="" /><div className="grow"><b>{name(p)}</b><small className="muted">{omr(p.price_baisa, lang)}</small></div><Stepper qty={qty} onChange={(n) => setQty(p.id, n)} label={name(p)} /></div>;
+              return <div key={p.id} className="line"><img src={imgOf(p)} alt="" /><div className="grow"><b>{name(p)}</b><small className="muted">{omr(p.price_baisa, lang)}</small></div><Stepper qty={qty} onChange={(n) => setQty(p.id, n)} label={name(p)} /></div>;
+            })}
+            {quote?.lines.filter((l) => l.free).map((l) => {
+              const p = products.find((x) => x.id === l.productId);
+              return p && <div key={`free-${l.productId}`} className="line"><img src={imgOf(p)} alt="" /><div className="grow"><b>{name(p)} × {l.qty}</b><small className="muted">{promoName(l.promoId)}</small></div><span className="free-pill">{t('freeItem')}</span></div>;
             })}
           </div>
           {!token ? <div className="card center"><h3>{t('signInToContinue')}</h3><Link className="btn" to="/login?next=/checkout">{t('signIn')}</Link></div> : (
@@ -248,9 +254,11 @@ export function Checkout() {
         {token && quote && (
           <aside className="card co-sum">
             <div className="sumrow"><span>{t('goods')}</span><span>{omr(quote.goods_baisa, lang)}</span></div>
-            <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(quote.goods_baisa), lang)}</span></div>
+            <div className="sumrow"><span>{t('deliveryFee')}</span><span>{quote.delivery_fee_baisa > 0 ? omr(quote.delivery_fee_baisa, lang) : t('freeDelivery')}</span></div>
+            <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(quote.goods_baisa + quote.delivery_fee_baisa), lang)}</span></div>
             {quote.deposit_baisa > 0 && <div className="sumrow"><span>{t('depositNoVat')}</span><span>{omr(quote.deposit_baisa, lang)}</span></div>}
             <div className="sumrow total"><span>{t('total')}</span><span>{omr(quote.total_baisa, lang)}</span></div>
+            {quote.to_free_delivery_baisa > 0 && <p className="hint">{t('addForFreeDelivery', { a: omr(quote.to_free_delivery_baisa, lang) })}</p>}
             {quote.empties_expected > 0 && <p className="hint">♻ {t('swapNote', { e: quote.empties_expected })}</p>}
             {quote.new_bottles > 0 && <p className="hint">{t('depositNote', { n: quote.new_bottles })}</p>}
             {err && <p className="err" role="alert">{err}</p>}
@@ -409,8 +417,9 @@ export function OrderDetail() {
         </div>
       </div>
       <div className="card">
-        {o.items.map((i: any) => <div key={i.id} className="sumrow"><span>{lang === 'ar' ? i.name_ar : i.name_en} × {i.qty}</span><span>{omr(i.line_baisa, lang)}</span></div>)}
-        <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(o.goods_baisa), lang)}</span></div>
+        {o.items.map((i: any) => <div key={i.id} className="sumrow"><span>{lang === 'ar' ? i.name_ar : i.name_en} × {i.qty}{i.is_free && <small className="muted"> · {lang === 'ar' ? i.promo_ar : i.promo_en}</small>}</span><span>{i.is_free ? t('freeItem') : omr(i.line_baisa, lang)}</span></div>)}
+        <div className="sumrow"><span>{t('deliveryFee')}</span><span>{o.delivery_fee_baisa > 0 ? omr(o.delivery_fee_baisa, lang) : t('freeDelivery')}</span></div>
+        <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(o.goods_baisa + o.delivery_fee_baisa), lang)}</span></div>
         {o.deposit_baisa > 0 && <div className="sumrow"><span>{t('depositNoVat')}</span><span>{omr(o.deposit_baisa, lang)}</span></div>}
         <div className="sumrow total"><span>{t('total')}</span><span>{omr(o.total_baisa, lang)}</span></div>
         <div className="receipt-foot">

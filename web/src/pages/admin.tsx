@@ -4,7 +4,7 @@ import { api, ApiErr } from '../api';
 import { useApp } from '../state';
 import { StatusBadge, Timeline } from '../components';
 import { CANCEL_REASONS, FAIL_REASONS, fmtDate, hhmm, omr, slotLabel, vatOf } from '../../../shared/i18n';
-import { Customers, Planning, Roster, Settings, Stock } from './ops';
+import { Customers, Offers, Planning, Roster, Settings, Stock } from './ops';
 
 const NEXT: Record<string, string> = { placed: 'confirmed', confirmed: 'loaded', loaded: 'out_for_delivery' };
 
@@ -13,7 +13,7 @@ export function Admin() {
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('bz.admin'));
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<'orders' | 'planning' | 'stock' | 'roster' | 'customers' | 'settings'>('orders');
+  const [tab, setTab] = useState<'orders' | 'planning' | 'stock' | 'offers' | 'roster' | 'customers' | 'settings'>('orders');
   const [summary, setSummary] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
   const [status, setStatus] = useState('open');
@@ -64,7 +64,7 @@ export function Admin() {
     <div className="bo">
       <aside className="bo-side">
         <img src="/img/logo-white.png" alt="Barzman" />
-        {(['orders', 'planning', 'stock', 'roster', 'customers', 'settings'] as const).map((k) => (
+        {(['orders', 'planning', 'stock', 'offers', 'roster', 'customers', 'settings'] as const).map((k) => (
           <button key={k} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{t(`bo_${k}` as any)}</button>
         ))}
         <div className="grow" />
@@ -124,9 +124,10 @@ export function Admin() {
                   <small className="muted">{sel.address_label} · {sel.area_en} · {sel.building} {sel.address_notes && `· ${sel.address_notes}`}</small>
                   {sel.lat != null && <><br /><a className="link" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${sel.lat},${sel.lng}`}>📍 {t('openInMaps')}</a> <small className="muted">{sel.geo_text}</small></>}</p>
                 <p className="muted">{fmtDate(lang, sel.delivery_date)} · {slotLabel(sel.slot)} · {sel.van_no ?? '–'} {sel.driver_name ?? ''}{sel.stop_seq ? ` · #${sel.stop_seq}` : ''}{sel.eta_min != null ? ` · ${t('bo_eta')} ${hhmm(sel.eta_min)}` : ''} · EF {sel.ef}</p>
-                {sel.items.map((i: any) => <div key={i.id} className="sumrow"><span>{i.name_en} × {i.qty}</span><span>{omr(i.line_baisa, lang)}</span></div>)}
-                {sel.deposit_baisa > 0 && <div className="sumrow"><span>{t('deposit')}</span><span>{omr(sel.deposit_baisa, lang)}</span></div>}
-                <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(sel.goods_baisa), lang)}</span></div>
+                {sel.items.map((i: any) => <div key={i.id} className="sumrow"><span>{lang === 'ar' ? i.name_ar : i.name_en} × {i.qty}{i.bundle_of && <small className="muted"> ({i.stock_qty})</small>}{i.is_free && <small className="muted"> · {lang === 'ar' ? i.promo_ar : i.promo_en}</small>}</span><span>{i.is_free ? t('freeItem') : omr(i.line_baisa, lang)}</span></div>)}
+                <div className="sumrow"><span>{t('deliveryFee')}</span><span>{sel.delivery_fee_baisa > 0 ? omr(sel.delivery_fee_baisa, lang) : t('freeDelivery')}</span></div>
+                <div className="sumrow vatline"><span>{t('vatIncluded')}</span><span>{omr(vatOf(sel.goods_baisa + sel.delivery_fee_baisa), lang)}</span></div>
+                {sel.deposit_baisa > 0 && <div className="sumrow"><span>{t('depositNoVat')}</span><span>{omr(sel.deposit_baisa, lang)}</span></div>}
                 <div className="sumrow total"><span>{t('total')}</span><span>{omr(sel.total_baisa, lang)}</span></div>
                 <div className="bo-actions">
                   {NEXT[sel.status] && <button className="btn btn-sm" onClick={() => move(NEXT[sel.status])}>{t('bo_next')}: {t(`status_${NEXT[sel.status]}` as any)}</button>}
@@ -155,6 +156,7 @@ export function Admin() {
         {tab === 'roster' && <Roster token={token} />}
         {tab === 'customers' && <Customers token={token} />}
         {tab === 'settings' && <Settings token={token} />}
+        {tab === 'offers' && <Offers token={token} />}
       </main>
     </div>
   );
