@@ -68,7 +68,15 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 .hero h1 { font-size: 52px; letter-spacing: -.01em; }
 .eyebrow { font-weight: 600; opacity: .9; margin-bottom: 12px; }
 .lead { font-size: 18px; opacity: .95; max-width: 560px; }
-.hero-img { background: #fff; border-radius: 24px; padding: 24px; }
+.hero-range { display: block; background: #fff; border-radius: 24px; padding: 24px 16px 18px; color: var(--navy); text-decoration: none; }
+.range-row { display: flex; justify-content: center; align-items: flex-end; }
+/* Product photos sit on white: multiply lets the overlapping bottles show through each other's white edges. */
+.range-row img { mix-blend-mode: multiply; display: block; height: auto; }
+.range-row.back img { width: 38%; margin-inline: -4%; }
+.range-row.front { margin-top: -16%; }
+.range-row.front img { width: 30%; margin-inline: -3.5%; }
+.range-cap { display: block; text-align: center; font-weight: 600; font-size: 15px; margin-top: 6px; }
+.hero-range:hover .range-cap { color: var(--azure); }
 .areabox { background: #fff; color: var(--navy); border-radius: 18px; padding: 14px 16px; margin-top: 24px; max-width: 560px; }
 .areabox label { font-size: 13px; font-weight: 600; }
 .areabox-row { display: flex; gap: 10px; margin-top: 6px; }
@@ -218,7 +226,7 @@ tbody tr:hover, tbody tr.on { background: var(--ice); }
 @media (max-width: 760px) {
   .hero-in, .grid2, .grid3, .co { grid-template-columns: 1fr; }
   .hero h1 { font-size: 36px; }
-  .hero-img { display: none; }
+  .hero-range { max-width: 440px; width: 100%; margin-inline: auto; }
   .grid5, .grid4 { grid-template-columns: repeat(2, 1fr); }
   .gal { grid-template-columns: 110px 1fr; }
   .nav { display: none; position: absolute; top: 72px; inset-inline: 0; background: #fff; flex-direction: column; padding: 16px 24px; border-bottom: 1px solid var(--line); }

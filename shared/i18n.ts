@@ -4,6 +4,7 @@ export type Lang = 'en' | 'ar';
 const en = {
   brandTag: 'for every moment',
   nav_shop: 'Shop',
+  heroRange: 'The full range, from 5 Gallon (18.9L) to 250ml · Shop now',
   nav_subscribe: 'Subscriptions',
   nav_how: 'How it works',
   nav_orders: 'Orders',
@@ -246,6 +247,7 @@ export type Key = keyof typeof en;
 
 const ar: Record<Key, string> = {
   brandTag: 'لكل لحظة',
+  heroRange: 'التشكيلة الكاملة، من ٥ جالون (18.9 لتر) إلى 250 مل · تسوّق الآن',
   nav_shop: 'تسوّق', nav_subscribe: 'الاشتراكات', nav_how: 'كيف نعمل', nav_orders: 'الطلبات', nav_account: 'الحساب', nav_home: 'الرئيسية',
   signIn: 'تسجيل الدخول', signOut: 'تسجيل الخروج',
   heroTitle: 'المياه على باب بيتك، في موعدك',
