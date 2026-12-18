@@ -294,6 +294,11 @@ tbody tr:hover, tbody tr.on { background: var(--ice); }
 .over-pill { background: var(--err-tint); color: var(--err); font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
 .frozen-pill { background: var(--ice); color: var(--azure-dk); font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
 .bz-stop { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font: 700 12px var(--body); border: 2px solid #fff; background: var(--van, var(--azure)); }
+.bz-van { display: grid; place-items: center; width: 64px; height: 26px; border-radius: 999px; background: var(--navy); color: #fff; font: 700 11px var(--body); border: 2px solid var(--van, var(--azure)); font-variant-numeric: tabular-nums; }
+.day-pills { margin-block: 6px; gap: 6px; flex-wrap: wrap; }
+.live-pill { color: var(--ok); }
+.bz-home { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--azure); color: #fff; font: 700 16px var(--body); border: 2px solid #fff; }
+.live-map { height: 280px; border-radius: 0; }
 .bz-depot { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--navy); color: #fff; font: 700 11px var(--body); border: 2px solid #fff; }
 .roster td, .roster th { text-align: center; }
 .roster td:first-child, .roster th:first-child { text-align: start; }

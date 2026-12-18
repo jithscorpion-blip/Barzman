@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state';
 import { api, ApiErr, imgOf, type Quote, type SlotDays } from '../api';
 import { ProductCard, StatusBadge, Stepper, Timeline, TrackMap } from '../components';
+import { LiveTrackMap } from '../livemap';
 import { AddressBook } from '../address';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, SUPPORT_CONTACT, SUPPORT_TOPICS, vatOf } from '../../../shared/i18n';
 
@@ -399,14 +400,18 @@ export function OrderDetail() {
   if (!o) return null;
   const cancel = async () => { await api(`/api/orders/${id}/cancel`, { token, body: {} }); await load(); refreshMe(); };
   const live = o.status === 'out_for_delivery';
+  const gps = live && o.tracking.live && o.tracking.van && o.tracking.dest;
   return (
     <div className="wrap page narrow">
       {sp.get('new') && <p className="ok" role="status">✓ {t('orderPlaced')}</p>}
       <div className="track card">
-        {(live || o.status === 'delivered') && <TrackMap progress={o.tracking.progress} />}
+        {/* Live: the van's GPS from the driver app. Otherwise a simulated progress line, labelled as demo. */}
+        {gps ? <LiveTrackMap van={o.tracking.van} dest={o.tracking.dest} label={t('trk_live')} />
+          : (live || o.status === 'delivered') && <TrackMap progress={o.tracking.progress} />}
         <div className="track-body">
-          <div className="sec-head"><span className="eyebrow-dark">{live && o.tracking.stopsBefore != null ? t('onTheWay', { n: o.tracking.stopsBefore }) : <StatusBadge s={o.status} />}</span><small className="muted">#{o.number}</small></div>
-          <h2>{live && o.tracking.eta ? t('arriving', { t: fmtTime(lang, o.tracking.eta) }) : `${fmtDate(lang, o.delivery_date)} · ${slotLabel(o.slot)}`}</h2>
+          {live && !gps && <small className="muted">{t('trk_simulated')}</small>}
+          <div className="sec-head"><span className="eyebrow-dark">{gps ? (o.tracking.next ? t('trk_next') : t('trk_stopsBefore', { n: o.tracking.stopsBefore })) : live && o.tracking.stopsBefore != null ? t('onTheWay', { n: o.tracking.stopsBefore }) : <StatusBadge s={o.status} />}</span><small className="muted">#{o.number}</small></div>
+          <h2>{gps ? t('trk_etaLive', { t: fmtTime(lang, o.tracking.eta) }) : live && o.tracking.eta ? t('arriving', { t: fmtTime(lang, o.tracking.eta) }) : `${fmtDate(lang, o.delivery_date)} · ${slotLabel(o.slot)}`}</h2>
           {o.driver_name && (
             <div className="driver"><span className="avatar">{o.driver_name.slice(0, 2).toUpperCase()}</span>
               <div className="grow"><b>{o.driver_name}</b><small className="muted">{t('van')} {o.van_no} · {o.route_code}</small></div>

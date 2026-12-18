@@ -110,7 +110,7 @@ export async function migrate() {
 
 export async function seed(reset = false) {
   if (reset) {
-    await pool.query(`drop table if exists support_tickets, promotions, territories, plan_freeze, driver_off, settings, slot_templates, stock_ledger, stock, bottle_ledger, wallet_ledger, order_events, order_items, orders,
+    await pool.query(`drop table if exists driver_positions, driver_days, support_tickets, promotions, territories, plan_freeze, driver_off, settings, slot_templates, stock_ledger, stock, bottle_ledger, wallet_ledger, order_events, order_items, orders,
       subscriptions, drivers, warehouses, sessions, addresses, customers, products, areas cascade`);
   }
   await migrate();

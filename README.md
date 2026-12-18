@@ -27,7 +27,9 @@ Read `CLAUDE.md` (rules for every change) and `design-system/consumer/MASTER.md`
 - **Back office**: Planning (map of every van's day, auto re-plan, move stops between vans, freeze and print the load sheet, demo button for sample orders), Stock (units per pallet and EF per SKU, movements), Driver roster (per van and slot on/off, pallets per truck), Customers (customer master with code, type, status, payment terms, credit limit; NetSuite ID placeholder), Settings (warehouse pin, slots, planning rules).
 - **Ordering**: cart, quote (water + deposit), pay by wallet, test card or cash on delivery.
 - **Subscriptions**: product, bottles per delivery, weekly / every 2 weeks / monthly, any weekday and slot. The first delivery is booked immediately; the back office generates the following ones. Pause, resume, cancel.
-- **Order tracking**: placed → confirmed → loaded on van → out for delivery → delivered, with driver, van, ETA, stops before you and a stylised route map (no map API key needed; real GPS comes with the driver app in a later stage).
+- **Order tracking**: placed → confirmed → loaded on van → out for delivery → delivered, with driver and van. While the van is on route, the driver app's GPS drives a live map (van and your door), the number of stops before yours and the ETA (road travel time plus service time of the stops ahead). Without a fresh GPS position (15 min) it falls back to a simulated route line, labelled as demo.
+- **Driver app** (`driver/`, separate Expo app): van code + PIN login showing van and territory; load check against the frozen load sheet (differences flagged to dispatch); start route; route list with road map and a Navigate button (Apple Maps / Google Maps); stop screen with delivered, partial (delivered quantity per line) or failed, a reason code from a fixed list, empties collected, proof of delivery (photo or signature) and cash collected; day close with blind cash (the driver never sees the expected total; the back office sees the variance). While on route the phone sends GPS every ~15 s, which moves the live van on the planning map and the customer's tracking.
+- **Help**: a floating Help button on every screen of the app and website opens the help chat bot (EN/AR).
 - **Address book with map pin**: customers save several addresses (Home, Office or a custom name). Each one is pinned on a map from live GPS ("Use my current location"); the pin can be dragged or moved by tapping. The pin picks the delivery area and route automatically and refuses pins outside the delivery areas. Pick or add an address right inside checkout and subscription. Website: OpenStreetMap + Leaflet, reverse geocoding by Nominatim (free, fine for demo traffic; move to a paid tile/geocoding plan for production). App: native Apple Maps / Google Maps through Expo Go, GPS through expo-location. Back office shows an "Open in Maps" link for the driver.
 - **Wallet**: test-card top-ups and a ledger. **Bottle history**: every swap and deposit change.
 - **Back office** (`/admin`): KPIs, order queue with filters, move orders through the statuses, record empties collected, cancel with refund, mark failed, customer list, generate subscription orders.
@@ -40,6 +42,7 @@ Read `CLAUDE.md` (rules for every change) and `design-system/consumer/MASTER.md`
 |---|---|
 | Customer | any Omani mobile number, code **1234**; or "Use demo account" (Ahmed: 6 bottles, OMR 6.000 deposit, OMR 5.000 wallet, Al Khuwair) |
 | Back office | `/admin`, password `barzman-demo` (set `ADMIN_PASSWORD` in production) |
+| Driver app | van code `VAN-01` … `VAN-06`, PIN **1234** (demo) |
 | Test card | `4242 4242 4242 4242` approves, `4000 0000 0000 0002` declines |
 
 ## Run it locally
@@ -68,6 +71,34 @@ For live-reload development run `npm run dev:api` and `npm run dev:web` (Vite on
    ```
 3. Scan the QR code (Camera app on iPhone, Expo Go on Android). Phone and laptop must be on the same Wi-Fi, or use `npx expo start --tunnel`.
 
+### The driver app
+
+Same steps from the `driver/` folder (it is its own Expo app):
+
+```bash
+cd driver
+npm install
+EXPO_PUBLIC_API_URL=https://barzman-demo.onrender.com npx expo start
+```
+
+Demo run: in the back office open **Planning**, pick a day, press "Demo: add 12 sample orders", then **Freeze**. On the phone sign in with the van shown on the board (e.g. `VAN-02`, PIN 1234), pick the same day, do the load check, **Start route** and allow location. The van now moves on the planning map, and a customer of that van sees it live under their order. GPS is sent while the app is open (background tracking needs a store build and is the next step).
+
+### Send the Android app to someone (APK, no Play Store)
+
+From the laptop, once (Expo account `jithin_scorp`):
+
+```powershell
+cd Barzman\mobile
+npm ci
+npx eas-cli@latest login
+npx eas-cli@latest init          # first time only: links the app to an EAS project
+npx eas-cli@latest build -p android --profile preview
+```
+
+The build runs on Expo's servers (about 10 to 20 minutes) and ends with a link to the `.apk`. Send that link; on the Android phone open it, download, allow "Install unknown apps" for the browser, install. The `preview` profile points the app at the hosted demo. The driver app builds the same way from `driver\`.
+
+Without a Google Maps API key in `app.json`, Android builds show a simple tile map (tap to move the pin) instead of Google Maps. Add `android.config.googleMaps.apiKey` to get the full native map.
+
 For a TestFlight / installable Android build, set the hosted URL in `mobile/eas.json` and run `npx eas-cli@latest build --profile preview` (Android APK) or `--profile testflight` (iOS, needs an Apple Developer account).
 
 ## Hosting (cheap)
@@ -85,7 +116,8 @@ npm run typecheck
 
 - OTP is fixed at 1234; no SMS provider.
 - Card payments are simulated (Luhn check + decline card). A real gateway (e.g. a local acquirer) replaces `testCharge` in `server/src/logic.ts`.
-- Van position is simulated from the "out for delivery" time (40 min drive). The driver app will send real GPS.
+- Driver GPS is sent only while the driver app is open (no background location in Expo Go). Without a fresh position, tracking falls back to a simulated van, labelled as demo.
+- Driver PIN is 1234 for every van; no offline mode, van selling or printing in the driver app yet.
 - No NetSuite sync. Orders, customers, deposits and wallet are designed to map to sales orders, customers and deposit/prepayment accounts later.
 - Back office has one shared password and no user roles.
 - Area matching uses the nearest area centre within 15 km, not drawn route polygons.

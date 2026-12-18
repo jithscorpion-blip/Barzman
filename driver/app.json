@@ -1,0 +1,60 @@
+{
+  "expo": {
+    "name": "Barzman Driver",
+    "slug": "barzman-driver",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "barzman-driver",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0077C8"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "om.barzman.driver",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Barzman Driver shares the van's location with dispatch and with customers waiting for their order while you are on route.",
+        "NSCameraUsageDescription": "Barzman Driver takes a photo as proof of delivery."
+      }
+    },
+    "android": {
+      "package": "om.barzman.driver",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0077C8"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA"
+      ],
+      "versionCode": 1
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Barzman Driver shares the van's location with dispatch and with customers waiting for their order while you are on route."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Barzman Driver takes a photo as proof of delivery.",
+          "photosPermission": false
+        }
+      ]
+    ],
+    "extra": {
+      "apiUrl": "http://localhost:3000"
+    },
+    "owner": "jithin_scorp"
+  }
+}

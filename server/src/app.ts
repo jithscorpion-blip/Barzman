@@ -13,9 +13,10 @@ import {
   type Promo, type QuoteProduct, type Status,
 } from './logic.ts';
 import {
-  activeSlots, availability, dispatchStock, getSettings, moveOrder, moveStock, OPEN_STATUSES, planView,
+  activeSlots, availability, cfgOf, dispatchStock, getSettings, moveOrder, moveStock, OPEN_STATUSES, planView,
   reserveSlot, replanDay, resequence, returnStock, setFrozen, slotLabelOf, stockRows,
 } from './capacity.ts';
+import { travelMin, type Pt } from './planner.ts';
 
 import { detectIntent, reply, type BotData } from './helpbot.ts';
 
@@ -26,7 +27,8 @@ const REASON_CODES = ['not_home', 'wrong_address', 'refused', 'van_issue', 'out_
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'barzman-demo';
 const DELIVERY_MINUTES = 40; // simulated drive time once a van is out for delivery
 
-type Auth = { token: string; role: 'customer' | 'admin'; customerId: number | null };
+type Role = 'customer' | 'admin' | 'driver';
+type Auth = { token: string; role: Role; customerId: number | null; driverId: number | null };
 
 const phoneSchema = z.string().trim().min(8).max(20);
 const itemsSchema = z.array(z.object({ productId: z.string(), qty: z.number().int().min(1).max(50) })).min(1).max(20);
@@ -41,19 +43,19 @@ export function normalizePhone(raw: string): string {
   return '+' + d;
 }
 
-async function auth(req: FastifyRequest, role: 'customer' | 'admin'): Promise<Auth> {
+async function auth(req: FastifyRequest, role: Role): Promise<Auth> {
   const h = req.headers.authorization ?? '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : '';
   if (!token) throw new HttpError(401, 'unauthorized');
-  const s = await one<{ role: 'customer' | 'admin'; customer_id: number | null }>(
-    pool, 'select role, customer_id from sessions where token=$1', [token]);
+  const s = await one<{ role: Role; customer_id: number | null; driver_id: number | null }>(
+    pool, 'select role, customer_id, driver_id from sessions where token=$1', [token]);
   if (!s || s.role !== role) throw new HttpError(401, 'unauthorized');
-  return { token, role: s.role, customerId: s.customer_id };
+  return { token, role: s.role, customerId: s.customer_id, driverId: s.driver_id };
 }
 
-async function newSession(db: Db, role: 'customer' | 'admin', customerId: number | null) {
+async function newSession(db: Db, role: Role, customerId: number | null, driverId: number | null = null) {
   const token = randomBytes(24).toString('base64url');
-  await q(db, 'insert into sessions (token, role, customer_id) values ($1,$2,$3)', [token, role, customerId]);
+  await q(db, 'insert into sessions (token, role, customer_id, driver_id) values ($1,$2,$3,$4)', [token, role, customerId, driverId]);
   return token;
 }
 
@@ -188,7 +190,7 @@ async function orderDetail(db: Db, id: number, customerId?: number) {
     from order_items oi join products p on p.id=oi.product_id left join promotions pr on pr.id=oi.promo_id
     where order_id=$1 order by oi.is_free, oi.id`, [id]);
   o.events = await q(db, 'select status, note, at from order_events where order_id=$1 order by at, id', [id]);
-  o.tracking = tracking(o);
+  o.tracking = await liveTracking(db, o);
   return o;
 }
 
@@ -200,6 +202,38 @@ function tracking(o: any) {
   const eta = new Date(start + DELIVERY_MINUTES * 60_000);
   const progress = Math.min(0.95, Math.max(0.03, (Date.now() - start) / (DELIVERY_MINUTES * 60_000)));
   return { progress, stopsBefore: Math.max(0, Math.round(3 * (1 - progress))), eta: eta.toISOString() };
+}
+
+/**
+ * Customer tracking. When the van's phone has sent a GPS position in the last 15 minutes, the van
+ * position, stops before this one and the ETA come from it (road-matrix travel + service time of
+ * the stops ahead). Otherwise the older simulated progress is used and flagged as simulated.
+ */
+const LIVE_MAX_AGE_MS = 15 * 60_000;
+async function liveTracking(db: Db, o: any) {
+  const sim = tracking(o);
+  if (o.status !== 'out_for_delivery' || !o.driver_id) return { ...sim, live: false, simulated: false };
+  const d = await one(db, 'select last_lat, last_lng, last_at from drivers where id=$1', [o.driver_id]);
+  if (!d?.last_at || Date.now() - new Date(d.last_at).getTime() > LIVE_MAX_AGE_MS) return { ...sim, live: false, simulated: true };
+  const ahead = await q(db, `select o.id, o.service_min, coalesce(a.lat, ar.lat) as lat, coalesce(a.lng, ar.lng) as lng
+    from orders o join addresses a on a.id=o.address_id join areas ar on ar.id=a.area_id
+    where o.driver_id=$1 and o.delivery_date=$2 and o.status='out_for_delivery' and coalesce(o.stop_seq, 9999) <= coalesce($3, 9999)
+    order by o.stop_seq nulls last, o.id`, [o.driver_id, o.delivery_date, o.stop_seq]);
+  const cfg = cfgOf(await getSettings(db));
+  let at: Pt = { lat: d.last_lat, lng: d.last_lng };
+  let min = 0;
+  for (const s of ahead) {
+    min += travelMin(at, s, cfg);
+    if (s.id === o.id) break;
+    min += s.service_min;
+    at = s;
+  }
+  const before = ahead.filter((s) => s.id !== o.id).length;
+  return {
+    ...sim, live: true, simulated: false, stopsBefore: before, next: before === 0,
+    eta: new Date(Date.now() + Math.round(min) * 60_000).toISOString(),
+    van: { lat: d.last_lat, lng: d.last_lng, at: d.last_at }, dest: (({ lat, lng }) => ({ lat, lng }))(ahead.find((s) => s.id === o.id) ?? o),
+  };
 }
 
 async function customerSummary(db: Db, customerId: number) {
@@ -994,6 +1028,167 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     return planView(pool, b);
   });
 
+  // ---------- Driver app ----------
+  // The driver's phone runs the day: load check, route, stops, GPS pings and the blind cash close.
+  const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+  app.post('/api/driver/login', async (req) => {
+    const b = z.object({ vanNo: z.string().trim().min(2).max(20), pin: z.string().trim().min(4).max(8) }).parse(req.body);
+    const d = await one(pool, 'select * from drivers where upper(van_no)=upper($1) and active', [b.vanNo]);
+    if (!d || d.pin !== b.pin) throw new HttpError(401, 'bad_pin');
+    const token = await newSession(pool, 'driver', null, d.id);
+    return { token, driver: { id: d.id, name: d.name, vanNo: d.van_no } };
+  });
+
+  /** The driver's day: run (stops in visit order with ETAs), load sheet, load check and close state. */
+  const driverDay = async (driverId: number, date: string) => {
+    const d = await one(pool, `select d.*, t.name_en as territory_en, t.name_ar as territory_ar from drivers d
+      left join territories t on t.id=d.territory_id where d.id=$1`, [driverId]);
+    if (!d) throw new HttpError(404, 'driver_not_found');
+    const plan = await planView(pool, { date, warehouseId: d.warehouse_id });
+    const run = plan.runs.find((r: any) => r.driverId === driverId);
+    const ids = (run?.stops ?? []).map((x: any) => x.id);
+    const more = new Map((await q(pool, `select o.id, o.total_baisa, o.payment_method, o.payment_status, o.empties_expected, o.status, o.cash_collected_baisa,
+        o.pod_kind, o.partial, cu.phone as customer_phone, a.building, a.notes as address_notes, a.geo_text
+      from orders o join customers cu on cu.id=o.customer_id join addresses a on a.id=o.address_id where o.id = any($1)`, [ids])).map((r) => [r.id, r]));
+    const items = await q(pool, `select oi.id, oi.order_id, oi.qty, oi.is_free, oi.delivered_qty, p.name_en, p.name_ar, p.kind
+      from order_items oi join products p on p.id=oi.product_id where oi.order_id = any($1) order by oi.id`, [ids]);
+    const stops = (run?.stops ?? []).map((x: any) => {
+      const m = more.get(x.id);
+      // Cash to collect at the door: cash-on-delivery orders only.
+      const due = m.payment_method === 'cod' && m.payment_status !== 'paid' ? m.total_baisa : 0;
+      return { ...x, ...m, dueBaisa: due, items: items.filter((i) => i.order_id === x.id) };
+    });
+    // Finished stops leave the live run; the driver still sees them, last first.
+    const done = await q(pool, `select o.id, o.number, o.status, o.partial, o.stop_seq as seq, o.pod_kind, o.cash_collected_baisa, o.empties_collected,
+        cu.name as customer_name, ar.name_en as area_en, ar.name_ar as area_ar,
+        (select e.note from order_events e where e.order_id=o.id order by e.id desc limit 1) as last_note
+      from orders o join customers cu on cu.id=o.customer_id join addresses a on a.id=o.address_id join areas ar on ar.id=a.area_id
+      where o.driver_id=$1 and o.delivery_date=$2 and o.status in ('delivered','failed') order by (select max(e.id) from order_events e where e.order_id=o.id) desc nulls last`, [driverId, date]);
+    const day = await one(pool, 'select * from driver_days where day=$1 and driver_id=$2', [date, driverId]);
+    const territory = run?.territory ?? (d.territory_id ? { id: d.territory_id, name_en: d.territory_en, name_ar: d.territory_ar } : null);
+    return {
+      date, frozen: plan.frozen, warehouse: plan.warehouse,
+      driver: { id: d.id, name: d.name, vanNo: d.van_no, pallets: d.pallets },
+      territory, run: run ? { departMin: run.departMin, returnMin: run.returnMin, driveMin: run.driveMin, ef: run.ef, capEf: run.capEf } : null,
+      stops, done, loadSheet: plan.loadSheet.filter((l: any) => l.driver_id === driverId),
+      loadChecked: !!day?.load_checked_at, started: !!day?.started_at, closed: !!day?.closed_at,
+      mapboxToken: process.env.MAPBOX_PUBLIC_TOKEN?.startsWith('pk.') ? process.env.MAPBOX_PUBLIC_TOKEN : null,
+    };
+  };
+
+  app.get('/api/driver/day', async (req) => {
+    const a = await auth(req, 'driver');
+    const { date } = req.query as { date?: string };
+    return driverDay(a.driverId!, dateSchema.parse(date ?? omanToday()));
+  });
+
+  // Load check against the frozen load sheet. Counts are recorded; a mismatch is flagged to the back office.
+  app.post('/api/driver/load', async (req) => {
+    const a = await auth(req, 'driver');
+    const b = z.object({ date: dateSchema, counts: z.array(z.object({ productId: z.string(), counted: z.number().int().min(0).max(5000) })).max(50) }).parse(req.body);
+    const before = await driverDay(a.driverId!, b.date);
+    if (!before.frozen) throw new HttpError(409, 'plan_not_frozen');
+    if (before.loadChecked) throw new HttpError(409, 'already_loaded');
+    const counted = new Map(b.counts.map((x) => [x.productId, x.counted]));
+    const check = before.loadSheet.map((l: any) => ({ productId: l.product_id, sku: l.sku, expected: l.qty, counted: counted.get(l.product_id) ?? 0 }));
+    const mismatch = check.some((x) => x.expected !== x.counted);
+    await tx(async (c) => {
+      await q(c, `insert into driver_days (day, driver_id, load_checked_at, load_check, load_mismatch) values ($1,$2,now(),$3,$4)
+        on conflict (day, driver_id) do update set load_checked_at=now(), load_check=$3, load_mismatch=$4`, [b.date, a.driverId, JSON.stringify(check), mismatch]);
+      for (const o of await q(c, `select * from orders where driver_id=$1 and delivery_date=$2 and status in ('placed','confirmed') for update`, [a.driverId, b.date])) {
+        if (o.status === 'placed') await event(c, o.id, 'confirmed', 'Confirmed at load check');
+        await dispatchStock(c, o);
+        await q(c, `update orders set status='loaded' where id=$1`, [o.id]);
+        await event(c, o.id, 'loaded', mismatch ? 'Loaded (load check mismatch flagged)' : 'Loaded, load check OK');
+      }
+    });
+    return driverDay(a.driverId!, b.date);
+  });
+
+  app.post('/api/driver/start', async (req) => {
+    const a = await auth(req, 'driver');
+    const b = z.object({ date: dateSchema }).parse(req.body);
+    await tx(async (c) => {
+      const day = await one(c, 'select * from driver_days where day=$1 and driver_id=$2', [b.date, a.driverId]);
+      if (!day?.load_checked_at) throw new HttpError(409, 'load_check_first');
+      await q(c, 'update driver_days set started_at=coalesce(started_at, now()) where day=$1 and driver_id=$2', [b.date, a.driverId]);
+      for (const o of await q(c, `select id from orders where driver_id=$1 and delivery_date=$2 and status='loaded'`, [a.driverId, b.date])) {
+        await q(c, `update orders set status='out_for_delivery' where id=$1`, [o.id]);
+        await event(c, o.id, 'out_for_delivery', 'Van left the warehouse');
+      }
+    });
+    return driverDay(a.driverId!, b.date);
+  });
+
+  // GPS from the driver's phone. Every ping updates the live position; the trail keeps one point per 10 s.
+  app.post('/api/driver/ping', async (req) => {
+    const a = await auth(req, 'driver');
+    const b = z.object({ lat: latSchema, lng: lngSchema, speed: z.number().min(0).max(80).nullable().optional(), accuracy: z.number().min(0).max(5000).nullable().optional() }).parse(req.body);
+    const prev = await one(pool, 'update drivers set last_lat=$2, last_lng=$3, last_speed=$4, last_at=now() where id=$1 returning (select max(at) from driver_positions where driver_id=$1) as prev', [a.driverId, b.lat, b.lng, b.speed ?? null]);
+    if (!prev?.prev || Date.now() - new Date(prev.prev).getTime() >= 10_000) {
+      await q(pool, 'insert into driver_positions (driver_id, lat, lng, speed, accuracy) values ($1,$2,$3,$4,$5)', [a.driverId, b.lat, b.lng, b.speed ?? null, b.accuracy ?? null]);
+    }
+    return { ok: true };
+  });
+
+  app.post('/api/driver/stops/:id', async (req) => {
+    const a = await auth(req, 'driver');
+    const id = Number((req.params as any).id);
+    const b = z.object({
+      outcome: z.enum(['delivered', 'partial', 'failed']),
+      reason: z.enum(REASON_CODES).optional(), note: z.string().max(200).optional(),
+      emptiesCollected: z.number().int().min(0).max(200).optional(),
+      lines: z.array(z.object({ itemId: z.number().int(), deliveredQty: z.number().int().min(0).max(500) })).max(30).optional(),
+      podKind: z.enum(['none', 'photo', 'signature']).default('none'), podData: z.string().max(600_000).nullable().optional(),
+      cashCollectedBaisa: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    }).parse(req.body);
+    let date = '';
+    await tx(async (c) => {
+      const o = await one(c, 'select * from orders where id=$1 and driver_id=$2 for update', [id, a.driverId]);
+      if (!o) throw new HttpError(404, 'order_not_found');
+      date = o.delivery_date;
+      if (o.status !== 'out_for_delivery') throw new HttpError(409, 'bad_transition', `${o.status} → ${b.outcome}`);
+      // Failed and partial deliveries always carry a reason code from the fixed list.
+      if (b.outcome !== 'delivered' && !b.reason) throw new HttpError(400, 'reason_required');
+      const reasonNote = b.reason ? `Reason: ${b.reason}${b.note ? ` · ${b.note}` : ''}` : b.note;
+      if (b.outcome === 'failed') {
+        if (o.payment_status === 'paid') await refund(c, o);
+        await returnStock(c, o);
+        await q(c, `update orders set status='failed' where id=$1`, [id]);
+        await event(c, id, 'failed', reasonNote ?? '');
+        return;
+      }
+      const delivered = b.outcome === 'partial' ? new Map((b.lines ?? []).map((l) => [l.itemId, l.deliveredQty])) : undefined;
+      if (b.outcome === 'partial' && ![...(delivered ?? new Map()).values()].length) throw new HttpError(400, 'lines_required');
+      await deliverOrder(c, o, b.emptiesCollected, reasonNote, { podKind: b.podKind, podData: b.podData ?? null, cashCollectedBaisa: b.cashCollectedBaisa ?? null, delivered });
+    });
+    return driverDay(a.driverId!, date);
+  });
+
+  // Day close with blind cash: the driver enters what they counted and never sees the expected total.
+  app.post('/api/driver/close', async (req) => {
+    const a = await auth(req, 'driver');
+    const b = z.object({ date: dateSchema, cashDeclaredBaisa: z.number().int().min(0).max(10_000_000), emptiesReturned: z.number().int().min(0).max(5000) }).parse(req.body);
+    const open = await one(pool, `select count(*)::int as n from orders where driver_id=$1 and delivery_date=$2 and status in ('loaded','out_for_delivery')`, [a.driverId, b.date]);
+    if (open!.n > 0) throw new HttpError(409, 'stops_open');
+    const exp = await one(pool, `select coalesce(sum(cash_collected_baisa),0)::int as n from orders where driver_id=$1 and delivery_date=$2 and status='delivered'`, [a.driverId, b.date]);
+    const r = await one(pool, `insert into driver_days (day, driver_id, closed_at, cash_declared_baisa, cash_expected_baisa, empties_returned) values ($1,$2,now(),$3,$4,$5)
+      on conflict (day, driver_id) do update set closed_at=now(), cash_declared_baisa=$3, cash_expected_baisa=$4, empties_returned=$5
+      where driver_days.closed_at is null returning closed_at`, [b.date, a.driverId, b.cashDeclaredBaisa, exp!.n, b.emptiesReturned]);
+    if (!r) throw new HttpError(409, 'day_closed');
+    return { ok: true, closedAt: r.closed_at };
+  });
+
+  // Back office: each driver's day (load check, start, close and cash variance) and live positions.
+  app.get('/api/admin/driver-days', async (req) => {
+    await auth(req, 'admin');
+    const date = dateSchema.parse((req.query as any).date ?? omanToday());
+    return q(pool, `select d.id as driver_id, d.van_no, d.name, d.last_lat, d.last_lng, d.last_at, dd.load_checked_at, dd.load_mismatch, dd.load_check,
+        dd.started_at, dd.closed_at, dd.cash_declared_baisa, dd.cash_expected_baisa, dd.cash_declared_baisa - dd.cash_expected_baisa as cash_variance_baisa, dd.empties_returned
+      from drivers d left join driver_days dd on dd.driver_id=d.id and dd.day=$1 where d.active order by d.id`, [date]);
+  });
+
   // Demo only: books sample orders from made-up customers around Muscat, through the same capacity
   // check as real bookings, so the planning board has something to show. Stops when the slot is full.
   app.post('/api/admin/demo/orders', async (req) => {
@@ -1056,38 +1251,76 @@ async function cancelOrder(c: pg.PoolClient, o: any, note: string) {
   await event(c, o.id, 'cancelled', note + (o.payment_status === 'paid' ? ` · ${fmtOmr(o.total_baisa)} refunded` : ''));
 }
 
-async function deliverOrder(c: pg.PoolClient, o: any, emptiesCollected: number | undefined, note?: string) {
+type DeliverExtra = {
+  podKind?: 'none' | 'photo' | 'signature'; podData?: string | null; cashCollectedBaisa?: number | null;
+  /** Partial delivery: units actually handed over per order line (order_items.id -> qty). */
+  delivered?: Map<number, number>;
+};
+
+async function deliverOrder(c: pg.PoolClient, o: any, emptiesCollected: number | undefined, note?: string, x: DeliverExtra = {}) {
   const cust = await loadCustomer(c, o.customer_id, true);
-  const ret = await one<{ qty: number; deposit: number }>(c, `select coalesce(sum(coalesce(oi.stock_qty, oi.qty)),0)::int as qty,
-      coalesce(max(p.deposit_baisa),0)::int as deposit
-    from order_items oi join products p on p.id=coalesce(oi.stock_product_id, oi.product_id) where oi.order_id=$1 and p.kind='returnable'`, [o.id]);
-  const returnable = ret?.qty ?? 0;
-  const depositUnit = ret?.deposit ?? 0;
+  const items = await q(c, `select oi.*, p.kind, p.deposit_baisa as unit_deposit from order_items oi
+    join products p on p.id=coalesce(oi.stock_product_id, oi.product_id) where oi.order_id=$1 order by oi.id`, [o.id]);
+  const notes: string[] = [];
+  if (note) notes.push(note);
+  // Partial delivery: undelivered units go back to stock and their price comes off the order.
+  let goodsRefund = 0;
+  let partial = false;
+  for (const i of items) {
+    const dq = x.delivered?.has(i.id) ? Math.max(0, Math.min(i.qty, x.delivered.get(i.id)!)) : i.qty;
+    const perUnit = (i.stock_qty ?? i.qty) / i.qty;
+    i.deliveredPhysical = dq * perUnit;
+    await q(c, 'update order_items set delivered_qty=$2 where id=$1', [i.id, dq]);
+    if (dq < i.qty) {
+      partial = true;
+      goodsRefund += i.unit_baisa * (i.qty - dq);
+      if (o.stock_dispatched && o.warehouse_id) {
+        await moveStock(c, o.warehouse_id, i.stock_product_id ?? i.product_id, (i.qty - dq) * perUnit, 'return', `${o.number} partial delivery`, o.id);
+      }
+    }
+  }
+  const retItems = items.filter((i) => i.kind === 'returnable');
+  const returnable = retItems.reduce((a, i) => a + i.deliveredPhysical, 0);
+  const depositUnit = retItems.reduce((a, i) => Math.max(a, i.unit_deposit), 0);
   const collected = Math.min(emptiesCollected ?? o.empties_expected, cust.bottles_held);
   const s = settleBottles({
     bottlesHeld: cust.bottles_held, depositHeld: cust.deposit_baisa, returnable, collected,
     depositPaidOnOrder: o.deposit_baisa, depositUnit,
   });
-  const notes: string[] = [];
-  if (note) notes.push(note);
-  if (returnable > 0) {
-    await q(c, 'update customers set bottles_held=$2, deposit_baisa=$3 where id=$1', [o.customer_id, s.bottlesAfter, s.depositAfter]);
+  // Fewer bottles handed over than the deposit paid for: the unused deposit goes back.
+  let depositAfter = s.depositAfter;
+  let depositRefund = 0;
+  if (depositUnit > 0 || o.deposit_baisa > 0) {
+    const required = s.bottlesAfter * (depositUnit || 0);
+    depositRefund = Math.max(0, Math.min(o.deposit_baisa, cust.deposit_baisa + o.deposit_baisa - required));
+    if (depositRefund > 0) depositAfter = cust.deposit_baisa + o.deposit_baisa - depositRefund;
+  }
+  if (returnable > 0 || o.deposit_baisa > 0) {
+    await q(c, 'update customers set bottles_held=$2, deposit_baisa=$3 where id=$1', [o.customer_id, s.bottlesAfter, depositAfter]);
     await q(c, `insert into bottle_ledger (customer_id, order_id, bottles_delta, deposit_delta, bottles_after, deposit_after, note)
       values ($1,$2,$3,$4,$5,$6,$7)`,
-    [o.customer_id, o.id, s.bottlesAfter - cust.bottles_held, s.depositAfter - cust.deposit_baisa, s.bottlesAfter, s.depositAfter,
+    [o.customer_id, o.id, s.bottlesAfter - cust.bottles_held, depositAfter - cust.deposit_baisa, s.bottlesAfter, depositAfter,
       `${returnable} full delivered, ${collected} empties collected`]);
     notes.push(`${collected} empties collected`);
   }
-  let total = o.total_baisa;
-  let deposit = o.deposit_baisa;
+  let deposit = o.deposit_baisa - depositRefund;
   if (s.extraDeposit > 0) {
-    total += s.extraDeposit;
     deposit += s.extraDeposit;
     notes.push(`Short on empties: extra deposit ${fmtOmr(s.extraDeposit)} collected in cash`);
   }
-  await q(c, `update orders set status='delivered', empties_collected=$2, total_baisa=$3, deposit_baisa=$4,
+  const goods = o.goods_baisa - goodsRefund;
+  const total = goods + (o.delivery_fee_baisa ?? 0) + deposit;
+  const back = goodsRefund + depositRefund;
+  if (partial) notes.push(`Partial delivery: ${fmtOmr(goodsRefund)} of goods not delivered`);
+  // Prepaid money for what was not delivered goes to the customer's wallet; COD simply collects less.
+  if (back > 0 && o.payment_status === 'paid' && o.payment_method !== 'cod') {
+    await addWallet(c, o.customer_id, 'refund', back, `${o.number} not delivered`);
+    notes.push(`${fmtOmr(back)} refunded to wallet`);
+  }
+  await q(c, `update orders set status='delivered', empties_collected=$2, total_baisa=$3, deposit_baisa=$4, goods_baisa=$5, partial=$6,
+    pod_kind=$7, pod_data=$8, cash_collected_baisa=$9,
     payment_status = case when payment_method='cod' then 'paid' else payment_status end where id=$1`,
-  [o.id, collected, total, deposit]);
+  [o.id, collected, total, deposit, goods, partial, x.podKind ?? 'none', x.podData ?? null, x.cashCollectedBaisa ?? null]);
   await event(c, o.id, 'delivered', notes.join(' · '));
 }
 
