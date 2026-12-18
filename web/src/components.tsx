@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useApp } from './state';
-import type { Product } from './api';
+import { imgOf, type Product } from './api';
 import { omr, STATUS_STEPS, fmtTime } from '../../shared/i18n';
 
 export function Header() {
@@ -57,12 +57,13 @@ export function Stepper({ qty, onChange, label }: { qty: number; onChange: (n: n
 }
 
 export function ProductCard({ p, compact }: { p: Product; compact?: boolean }) {
-  const { t, lang, name, cart, setQty } = useApp();
+  const { t, lang, name, cart, setQty, promotions } = useApp();
   const qty = cart[p.id] ?? 0;
   const out = p.available <= 0;
+  const promo = promotions.find((x) => x.product_id === p.id);
   return (
     <div className={`pcard${compact ? ' compact' : ''}${out ? ' is-out' : ''}`}>
-      <div className="pimg"><img src={`/img/${p.id}.jpg`} alt={name(p)} loading="lazy" /></div>
+      <div className="pimg"><img src={imgOf(p)} alt={name(p)} loading="lazy" />{promo && <span className="promo-tag">{lang === 'ar' ? promo.name_ar : promo.name_en}</span>}</div>
       <div className="pbody">
         <div className="pname">{name(p)}</div>
         <div className="pdesc">{lang === 'ar' ? p.desc_ar : p.desc_en}</div>

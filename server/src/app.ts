@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { HttpError, one, pool, q, tx, type Db } from './db.ts';
 import {
   addDays, advance, canMove, fmtOmr, nearestArea, nextOnWeekday, omanToday, quote, settleBottles, testCharge,
-  type QuoteProduct, type Status,
+  type Promo, type QuoteProduct, type Status,
 } from './logic.ts';
 import {
   activeSlots, availability, dispatchStock, getSettings, moveOrder, moveStock, OPEN_STATUSES, planView,
@@ -55,8 +55,17 @@ async function newSession(db: Db, role: 'customer' | 'admin', customerId: number
 }
 
 async function catalogMap(db: Db) {
-  const rows = await q<QuoteProduct & { active: boolean }>(db, 'select id, price_baisa, deposit_baisa, kind, active from products');
-  return new Map(rows.filter((r) => r.active).map((r) => [r.id, r]));
+  const rows = await q<QuoteProduct & { active: boolean }>(db, 'select id, price_baisa, deposit_baisa, kind, active, bundle_of, bundle_qty from products');
+  // Inactive products cannot be ordered, but a bundle's base product is still needed to open it.
+  return new Map(rows.filter((r) => r.active || rows.some((b) => b.active && b.bundle_of === r.id)).map((r) => [r.id, r]));
+}
+
+/** Promotions running today (Oman date), and the delivery fee rule from settings. */
+async function pricing(db: Db) {
+  const today = omanToday();
+  const promos = await q<Promo>(db, `select * from promotions where active and (starts_on is null or starts_on <= $1) and (ends_on is null or ends_on >= $1) order by id`, [today]);
+  const s = await getSettings(db);
+  return { promos, fee: { fee_baisa: s.deliveryFeeBaisa, free_from_baisa: s.freeDeliveryFromBaisa } };
 }
 
 async function loadCustomer(db: Db, id: number, lock = false) {
@@ -104,15 +113,16 @@ async function createOrder(c: pg.PoolClient, o: CreateOrder) {
     where customer_id=$1 and status in ('placed','confirmed','loaded','out_for_delivery')`, [o.customerId]);
   let qt;
   try {
-    qt = quote(o.items, cat, Math.max(0, cust.bottles_held - (pending?.n ?? 0)));
+    qt = quote(o.items, cat, Math.max(0, cust.bottles_held - (pending?.n ?? 0)), await pricing(c));
   } catch {
     throw new HttpError(400, 'bad_items');
   }
 
   // Slot capacity (time + EF) picks the van; then stock is checked against what is not yet promised.
-  const slot = await reserveSlot(c, { addressId: o.addressId, date: o.deliveryDate, slotId: o.slot, lines: qt.lines, force: o.force, skipHorizon: o.skipHorizon });
+  // Capacity and stock work on physical units: bundles opened, free promotion units included.
+  const slot = await reserveSlot(c, { addressId: o.addressId, date: o.deliveryDate, slotId: o.slot, lines: qt.physical, force: o.force, skipHorizon: o.skipHorizon });
   const avail = new Map((await stockRows(c, slot.warehouseId, true)).map((r) => [r.product_id, r.available]));
-  for (const l of qt.lines) {
+  for (const l of qt.physical) {
     if ((avail.get(l.productId) ?? 0) < l.qty) throw new HttpError(409, 'out_of_stock', l.productId);
   }
 
@@ -143,16 +153,17 @@ async function createOrder(c: pg.PoolClient, o: CreateOrder) {
 
   const ord = await one<{ id: number }>(c, `insert into orders
     (number, customer_id, address_id, subscription_id, driver_id, channel, delivery_date, slot, payment_method, payment_status,
-     card_last4, goods_baisa, deposit_baisa, total_baisa, empties_expected, new_bottles, slot_id, warehouse_id, ef, service_min)
-    values ('tmp-' || gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) returning id`,
+     card_last4, goods_baisa, deposit_baisa, total_baisa, empties_expected, new_bottles, slot_id, warehouse_id, ef, service_min, delivery_fee_baisa)
+    values ('tmp-' || gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) returning id`,
   [o.customerId, o.addressId, o.subscriptionId ?? null, slot.driverId, o.channel, o.deliveryDate, slot.slotLabel, method,
     paymentStatus, last4, qt.goods_baisa, qt.deposit_baisa, qt.total_baisa, qt.empties_expected, qt.new_bottles,
-    o.slot, slot.warehouseId, slot.ef, slot.serviceMin]);
+    o.slot, slot.warehouseId, slot.ef, slot.serviceMin, qt.delivery_fee_baisa]);
   const number = `BZ-${o.deliveryDate.slice(2).replaceAll('-', '')}-${String(ord!.id).padStart(4, '0')}`;
   await q(c, 'update orders set number=$2 where id=$1', [ord!.id, number]);
   for (const l of qt.lines) {
-    await q(c, 'insert into order_items (order_id, product_id, qty, unit_baisa, line_baisa) values ($1,$2,$3,$4,$5)',
-      [ord!.id, l.productId, l.qty, l.unit_baisa, l.line_baisa]);
+    await q(c, `insert into order_items (order_id, product_id, qty, unit_baisa, line_baisa, is_free, promo_id, stock_product_id, stock_qty)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [ord!.id, l.productId, l.qty, l.unit_baisa, l.line_baisa, l.free, l.promoId, l.stockProductId, l.stockQty]);
   }
   if (method === 'wallet' && paymentStatus === 'paid') {
     await addWallet(c, o.customerId, 'payment', -qt.total_baisa, number);
@@ -170,8 +181,9 @@ async function orderDetail(db: Db, id: number, customerId?: number) {
     join customers cu on cu.id=o.customer_id left join drivers d on d.id=o.driver_id
     where o.id=$1 ${customerId ? 'and o.customer_id=$2' : ''}`, customerId ? [id, customerId] : [id]);
   if (!o) throw new HttpError(404, 'order_not_found');
-  o.items = await q(db, `select oi.*, p.name_en, p.name_ar, p.kind from order_items oi join products p on p.id=oi.product_id
-    where order_id=$1 order by oi.id`, [id]);
+  o.items = await q(db, `select oi.*, p.name_en, p.name_ar, p.kind, p.bundle_of, p.bundle_qty, pr.name_en as promo_en, pr.name_ar as promo_ar
+    from order_items oi join products p on p.id=oi.product_id left join promotions pr on pr.id=oi.promo_id
+    where order_id=$1 order by oi.is_free, oi.id`, [id]);
   o.events = await q(db, 'select status, note, at from order_events where order_id=$1 order by at, id', [id]);
   o.tracking = tracking(o);
   return o;
@@ -230,7 +242,8 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       .map((p) => ({ ...p, available: Math.max(0, avail.get(p.id) ?? 0) }));
     const areas = await q(pool, 'select id, name_en, name_ar, route_code, lat, lng from areas where active order by name_en');
     const slots = (await activeSlots(pool)).map((s) => ({ id: s.id, label: slotLabelOf(s) }));
-    return { products, areas, slots };
+    const pr = await pricing(pool);
+    return { products, areas, slots, promotions: pr.promos, delivery: { feeBaisa: pr.fee.fee_baisa, freeFromBaisa: pr.fee.free_from_baisa } };
   });
 
   // ---------- Customer auth (demo OTP) ----------
@@ -363,7 +376,10 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     const b = z.object({ addressId: z.number().int(), items: z.array(z.object({ productId: z.string(), qty: z.number().int().min(1).max(50) })).max(20).default([]) }).parse(req.body);
     const addr = await one(pool, 'select id from addresses where id=$1 and customer_id=$2 and not archived', [b.addressId, a.customerId]);
     if (!addr) throw new HttpError(400, 'address_not_found');
-    return availability(pool, b.addressId, b.items);
+    // Capacity is checked on physical units (bundles opened, free promotion units included).
+    let lines = b.items;
+    try { lines = quote(b.items, await catalogMap(pool), 0, await pricing(pool)).physical; } catch { /* unknown items: plain lines */ }
+    return availability(pool, b.addressId, lines);
   });
 
   app.post('/api/quote', async (req) => {
@@ -373,7 +389,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     const pending = await one<{ n: number }>(pool, `select coalesce(sum(empties_expected),0)::int as n from orders
       where customer_id=$1 and status in ('placed','confirmed','loaded','out_for_delivery')`, [a.customerId]);
     try {
-      return quote(b.items, await catalogMap(pool), Math.max(0, cust.bottles_held - (pending?.n ?? 0)));
+      return quote(b.items, await catalogMap(pool), Math.max(0, cust.bottles_held - (pending?.n ?? 0)), await pricing(pool));
     } catch {
       throw new HttpError(400, 'bad_items');
     }
@@ -675,7 +691,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       where warehouse_id=$1 order by l.at desc, l.id desc limit 30`, [wh]);
     return {
       warehouse: wh, baseUpp: s.baseUpp, ledger,
-      rows: rows.map((r) => { const p = prods.get(r.product_id); return { ...r, ...p, ef: Math.round((s.baseUpp / p.upp) * 1000) / 1000 }; }),
+      rows: rows.filter((r) => !r.bundle_of).map((r) => { const p = prods.get(r.product_id); return { ...r, ...p, ef: Math.round((s.baseUpp / p.upp) * 1000) / 1000 }; }),
     };
   });
 
@@ -697,6 +713,68 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     const b = z.object({ upp: z.number().int().min(1).max(10000) }).parse(req.body);
     const r = await one(pool, 'update products set upp=$2 where id=$1 returning id, upp', [(req.params as any).id, b.upp]);
     if (!r) throw new HttpError(404, 'product_not_found');
+    return r;
+  });
+
+  // ---------- Back office: bundles and promotions ----------
+  const bundleSchema = z.object({
+    nameEn: z.string().trim().min(2).max(60), nameAr: z.string().trim().min(2).max(60),
+    bundleOf: z.string(), bundleQty: z.number().int().min(2).max(100), priceBaisa: z.number().int().min(0).max(1000000), active: z.boolean().default(true),
+  });
+
+  app.get('/api/admin/offers', async (req) => {
+    await auth(req, 'admin');
+    const bundles = await q(pool, 'select * from products where bundle_of is not null order by sort');
+    const promotions = await q(pool, 'select * from promotions order by id');
+    const products = await q(pool, 'select id, sku, name_en, name_ar, price_baisa, bundle_of, active from products order by sort');
+    return { bundles, promotions, products };
+  });
+
+  app.post('/api/admin/bundles', async (req) => {
+    await auth(req, 'admin');
+    const b = bundleSchema.parse(req.body);
+    const base = await one(pool, 'select * from products where id=$1 and bundle_of is null', [b.bundleOf]);
+    if (!base) throw new HttpError(400, 'product_not_found');
+    const id = `${base.id}x${b.bundleQty}`;
+    if (await one(pool, 'select 1 from products where id=$1', [id])) throw new HttpError(409, 'bundle_exists');
+    const sort = (await one(pool, 'select coalesce(max(sort),0)+1 as n from products'))!.n;
+    return one(pool, `insert into products (id,sku,name_en,name_ar,desc_en,desc_ar,category,kind,pack_qty,price_baisa,deposit_baisa,subscribable,sort,upp,bundle_of,bundle_qty,active)
+      values ($1,$2,$3,$4,$5,$6,'bundle',$7,1,$8,0,false,$9,$10,$11,$12,$13) returning *`,
+    [id, `${base.sku}-${b.bundleQty}`, b.nameEn, b.nameAr, `${b.bundleQty} x ${base.name_en}.`, `${b.bundleQty} × ${base.name_ar}.`, base.kind, b.priceBaisa, sort, base.upp, base.id, b.bundleQty, b.active]);
+  });
+
+  app.patch('/api/admin/bundles/:id', async (req) => {
+    await auth(req, 'admin');
+    const b = bundleSchema.omit({ bundleOf: true }).partial().parse(req.body);
+    const cur = await one(pool, 'select p.*, base.name_en as base_en, base.name_ar as base_ar from products p join products base on base.id=p.bundle_of where p.id=$1', [(req.params as any).id]);
+    if (!cur) throw new HttpError(404, 'product_not_found');
+    const qty = b.bundleQty ?? cur.bundle_qty;
+    return one(pool, `update products set name_en=$2, name_ar=$3, bundle_qty=$4, price_baisa=$5, active=$6, desc_en=$7, desc_ar=$8 where id=$1 returning *`,
+      [cur.id, b.nameEn ?? cur.name_en, b.nameAr ?? cur.name_ar, qty, b.priceBaisa ?? cur.price_baisa, b.active ?? cur.active,
+        `${qty} x ${cur.base_en}.`, `${qty} × ${cur.base_ar}.`]);
+  });
+
+  const promoSchema = z.object({
+    nameEn: z.string().trim().min(2).max(60), nameAr: z.string().trim().min(2).max(60), productId: z.string(),
+    buyQty: z.number().int().min(1).max(100), freeQty: z.number().int().min(1).max(100), freeProductId: z.string().nullable().default(null),
+    active: z.boolean().default(true),
+    startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null), endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
+  });
+  const promoArgs = (b: z.infer<typeof promoSchema>) => [b.nameEn, b.nameAr, b.productId, b.buyQty, b.freeQty, b.freeProductId, b.active, b.startsOn, b.endsOn];
+
+  app.post('/api/admin/promotions', async (req) => {
+    await auth(req, 'admin');
+    const b = promoSchema.parse(req.body);
+    return one(pool, `insert into promotions (name_en,name_ar,product_id,buy_qty,free_qty,free_product_id,active,starts_on,ends_on)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`, promoArgs(b));
+  });
+
+  app.put('/api/admin/promotions/:id', async (req) => {
+    await auth(req, 'admin');
+    const b = promoSchema.parse(req.body);
+    const r = await one(pool, `update promotions set name_en=$2,name_ar=$3,product_id=$4,buy_qty=$5,free_qty=$6,free_product_id=$7,active=$8,starts_on=$9,ends_on=$10
+      where id=$1 returning *`, [Number((req.params as any).id), ...promoArgs(b)]);
+    if (!r) throw new HttpError(404, 'promotion_not_found');
     return r;
   });
 
@@ -735,6 +813,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       baseUpp: z.number().int().min(1).max(10000), serviceMin: z.number().int().min(5).max(60), serviceMax: z.number().int().min(5).max(90),
       truckFactor: z.number().min(1).max(2), roadFactor: z.number().min(1).max(2), maxShiftMin: z.number().int().min(240).max(900), urbanKmh: z.number().min(10).max(80), highwayKmh: z.number().min(30).max(120), urbanKm: z.number().min(0).max(50),
       horizonDays: z.number().int().min(1).max(21), cutoffMin: z.number().int().min(0).max(1440), fewLeft: z.number().int().min(0).max(20),
+      deliveryFeeBaisa: z.number().int().min(0).max(20000), freeDeliveryFromBaisa: z.number().int().min(0).max(1000000),
     }).partial().parse(req.body);
     await tx(async (c) => {
       for (const [k, v] of Object.entries(b)) await q(c, `insert into settings (key,value) values ($1,$2) on conflict (key) do update set value=$2`, [k, JSON.stringify(v)]);
@@ -900,9 +979,9 @@ async function cancelOrder(c: pg.PoolClient, o: any, note: string) {
 
 async function deliverOrder(c: pg.PoolClient, o: any, emptiesCollected: number | undefined, note?: string) {
   const cust = await loadCustomer(c, o.customer_id, true);
-  const ret = await one<{ qty: number; deposit: number }>(c, `select coalesce(sum(oi.qty),0)::int as qty,
+  const ret = await one<{ qty: number; deposit: number }>(c, `select coalesce(sum(coalesce(oi.stock_qty, oi.qty)),0)::int as qty,
       coalesce(max(p.deposit_baisa),0)::int as deposit
-    from order_items oi join products p on p.id=oi.product_id where oi.order_id=$1 and p.kind='returnable'`, [o.id]);
+    from order_items oi join products p on p.id=coalesce(oi.stock_product_id, oi.product_id) where oi.order_id=$1 and p.kind='returnable'`, [o.id]);
   const returnable = ret?.qty ?? 0;
   const depositUnit = ret?.deposit ?? 0;
   const collected = Math.min(emptiesCollected ?? o.empties_expected, cust.bottles_held);

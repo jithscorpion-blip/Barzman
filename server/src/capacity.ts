@@ -62,18 +62,26 @@ export async function nearestWarehouse(db: Db, p: Pt) {
 
 // ---------- Stock ----------
 
-/** On hand, reserved (open orders not yet loaded) and available, per product. */
+/**
+ * On hand, reserved (open orders not yet loaded) and available, per stock product. Bundles hold no
+ * stock of their own: a bundle row shows how many bundles the base product's available stock makes.
+ */
 export async function stockRows(db: Db, warehouseId: string, lock = false) {
   if (lock) await q(db, 'select 1 from stock where warehouse_id=$1 for update', [warehouseId]);
-  return q<{ product_id: string; on_hand: number; reserved: number; available: number }>(db, `
-    select p.id as product_id, coalesce(s.on_hand,0)::int as on_hand, coalesce(r.qty,0)::int as reserved,
+  const rows = await q<{ product_id: string; on_hand: number; reserved: number; available: number; bundle_of: string | null; bundle_qty: number | null }>(db, `
+    select p.id as product_id, p.bundle_of, p.bundle_qty, coalesce(s.on_hand,0)::int as on_hand, coalesce(r.qty,0)::int as reserved,
       (coalesce(s.on_hand,0) - coalesce(r.qty,0))::int as available
     from products p
     left join stock s on s.product_id=p.id and s.warehouse_id=$1
-    left join (select oi.product_id, sum(oi.qty) as qty from order_items oi join orders o on o.id=oi.order_id
-      where o.warehouse_id=$1 and o.status in ('placed','confirmed') and not o.stock_dispatched group by oi.product_id) r
+    left join (select coalesce(oi.stock_product_id, oi.product_id) as product_id, sum(coalesce(oi.stock_qty, oi.qty)) as qty
+      from order_items oi join orders o on o.id=oi.order_id
+      where o.warehouse_id=$1 and o.status in ('placed','confirmed') and not o.stock_dispatched group by 1) r
       on r.product_id=p.id
     order by p.sort`, [warehouseId]);
+  const base = new Map(rows.map((r) => [r.product_id, r]));
+  return rows.map((r) => (r.bundle_of
+    ? { ...r, on_hand: 0, reserved: 0, available: Math.floor(Math.max(0, base.get(r.bundle_of)?.available ?? 0) / (r.bundle_qty ?? 1)) }
+    : r));
 }
 
 export async function moveStock(db: Db, warehouseId: string, productId: string, delta: number, kind: string, reason: string, orderId: number | null = null) {
@@ -87,7 +95,7 @@ export async function moveStock(db: Db, warehouseId: string, productId: string, 
 /** Stock leaves the warehouse when the order is loaded on the van. */
 export async function dispatchStock(db: Db, o: { id: number; number: string; warehouse_id: string | null; stock_dispatched: boolean }) {
   if (!o.warehouse_id || o.stock_dispatched) return;
-  for (const i of await q(db, 'select product_id, qty from order_items where order_id=$1', [o.id])) {
+  for (const i of await q(db, 'select coalesce(stock_product_id, product_id) as product_id, sum(coalesce(stock_qty, qty))::int as qty from order_items where order_id=$1 group by 1', [o.id])) {
     await moveStock(db, o.warehouse_id, i.product_id, -i.qty, 'dispatch', o.number, o.id);
   }
   await q(db, 'update orders set stock_dispatched=true where id=$1', [o.id]);
@@ -96,7 +104,7 @@ export async function dispatchStock(db: Db, o: { id: number; number: string; war
 /** A failed delivery comes back to the warehouse. */
 export async function returnStock(db: Db, o: { id: number; number: string; warehouse_id: string | null; stock_dispatched: boolean }) {
   if (!o.warehouse_id || !o.stock_dispatched) return;
-  for (const i of await q(db, 'select product_id, qty from order_items where order_id=$1', [o.id])) {
+  for (const i of await q(db, 'select coalesce(stock_product_id, product_id) as product_id, sum(coalesce(stock_qty, qty))::int as qty from order_items where order_id=$1 group by 1', [o.id])) {
     await moveStock(db, o.warehouse_id, i.product_id, i.qty, 'return', `${o.number} failed delivery`, o.id);
   }
 }
@@ -253,8 +261,9 @@ export async function planView(db: Db, d: Day) {
       stops: r.stops.map((x) => ({ ...info.get(x.id), seq: x.seq, travelMin: x.travelMin, etaMin: x.arriveMin, late: x.late })),
     };
   });
-  const loadSheet = await q(db, `select o.driver_id, p.id as product_id, p.sku, p.name_en, p.name_ar, sum(oi.qty)::int as qty
-    from orders o join order_items oi on oi.order_id=o.id join products p on p.id=oi.product_id
+  // Load sheet in physical units: bundles opened, free promotion units included.
+  const loadSheet = await q(db, `select o.driver_id, p.id as product_id, p.sku, p.name_en, p.name_ar, sum(coalesce(oi.stock_qty, oi.qty))::int as qty
+    from orders o join order_items oi on oi.order_id=o.id join products p on p.id=coalesce(oi.stock_product_id, oi.product_id)
     where o.delivery_date=$1 and o.warehouse_id=$2 and o.status = any($3)
     group by o.driver_id, p.id, p.sku, p.name_en, p.name_ar, p.sort order by o.driver_id, p.sort`, [d.date, d.warehouseId, OPEN_STATUSES]);
   const bySlot = active.map((x) => ({ id: x.id, label: slotLabelOf(x), orders: st.orders.filter((o) => o.slot_id === x.id).length }));

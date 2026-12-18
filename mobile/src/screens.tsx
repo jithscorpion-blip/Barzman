@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Linking, Pressable, ScrollView, TextInput, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { AddressList } from './address';
-import { api, ApiErr, Btn, Card, Chip, colors, productImages, Row, s, Stepper, T, useApp } from './core';
+import { api, ApiErr, Btn, Card, Chip, colors, imageOf, Row, s, Stepper, T, useApp } from './core';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS, vatOf } from '../../shared/i18n';
 
 const input = { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 12, fontSize: 16, backgroundColor: '#fff', color: colors.navy } as const;
@@ -86,7 +86,7 @@ export function HomeScreen() {
         {quick.map((p) => (
           <Card key={p.id} style={{ padding: 10 }}>
             <Row gap={12}>
-              <Image source={productImages[p.id]} style={s.thumb} accessibilityLabel={name(p)} />
+              <Image source={imageOf(p)} style={s.thumb} accessibilityLabel={name(p)} />
               <View style={{ flex: 1 }}><T w="semibold">{name(p)}</T><T size={13} color={colors.muted}>{lang === 'ar' ? p.desc_ar.split('.')[0] : p.desc_en.split('.')[0]} · {omr(p.price_baisa, lang)}</T></View>
               <Pressable accessibilityLabel={`${t('add')} ${name(p)}`} onPress={() => { setQty(p.id, (cart[p.id] ?? 0) + 1); }} style={[s.round, { backgroundColor: colors.azure, borderColor: colors.azure, width: 44, height: 44, borderRadius: 22 }]}>
                 <T color="#fff" size={22}>{cart[p.id] ? String(cart[p.id]) : '+'}</T>
@@ -108,9 +108,9 @@ export function HomeScreen() {
 
 // ---------------- Shop ----------------
 export function ShopScreen() {
-  const { t, lang, products, name, cart, setQty, go } = useApp();
+  const { t, lang, products, name, cart, setQty, go, promotions, delivery } = useApp();
   const insets = useSafeAreaInsets();
-  const [cat, setCat] = useState<'gallon' | 'pack' | 'bottle'>('gallon');
+  const [cat, setCat] = useState<'gallon' | 'bundle' | 'pack' | 'bottle'>('gallon');
   const n = Object.values(cart).reduce((a, b) => a + b, 0);
   const sum = Object.entries(cart).reduce((a, [id, q]) => a + (products.find((p) => p.id === id)?.price_baisa ?? 0) * q, 0);
   return (
@@ -118,18 +118,20 @@ export function ShopScreen() {
       <View style={{ backgroundColor: '#fff', paddingTop: insets.top + 12, paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 1, borderColor: colors.line }}>
         <T head w="bold" size={26}>{t('shopWater')}</T>
         <Row style={{ marginTop: 10 }}>
-          {(['gallon', 'pack', 'bottle'] as const).map((c) => <Chip key={c} label={t(c === 'gallon' ? 'gallons' : c === 'pack' ? 'packs' : 'bottles')} on={cat === c} onPress={() => setCat(c)} />)}
+          {(['gallon', 'bundle', 'pack', 'bottle'] as const).filter((c) => products.some((p) => p.category === c)).map((c) => <Chip key={c} label={t(c === 'gallon' ? 'gallons' : c === 'bundle' ? 'bundles' : c === 'pack' ? 'packs' : 'bottles')} on={cat === c} onPress={() => setCat(c)} />)}
         </Row>
+        {!!delivery?.freeFromBaisa && <T size={13} color={colors.muted} style={{ marginTop: 8 }}>{t('freeDeliveryFrom', { a: omr(delivery.freeFromBaisa, lang) })}</T>}
       </View>
       <ScrollView contentContainerStyle={{ padding: 16 }}>
         {products.filter((p) => p.category === cat).map((p) => (
           <Card key={p.id}>
             <Row gap={12}>
-              <Image source={productImages[p.id]} style={{ width: 80, height: 80, borderRadius: 12 }} accessibilityLabel={name(p)} />
+              <Image source={imageOf(p)} style={{ width: 80, height: 80, borderRadius: 12 }} accessibilityLabel={name(p)} />
               <View style={{ flex: 1 }}>
                 <T w="bold" size={16}>{name(p)}</T>
                 <T size={13} color={colors.muted} numberOfLines={2}>{lang === 'ar' ? p.desc_ar : p.desc_en}</T>
                 <T head w="bold" style={{ marginTop: 4 }}>{omr(p.price_baisa, lang)}</T>
+                {promotions.filter((x) => x.product_id === p.id).slice(0, 1).map((x) => <T key={x.id} size={12} w="bold" color={colors.ok} style={{ marginTop: 4, alignSelf: 'flex-start', backgroundColor: colors.okTint, paddingVertical: 3, paddingHorizontal: 10, borderRadius: 999, overflow: 'hidden' }}>{lang === 'ar' ? x.name_ar : x.name_en}</T>)}
               </View>
             </Row>
             <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
@@ -179,7 +181,7 @@ function PaymentPicker({ method, setMethod, card, setCard }: { method: string; s
 }
 
 export function CheckoutScreen() {
-  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe, reloadCatalog, go } = useApp();
+  const { t, lang, token, me, cart, products, setQty, name, clearCart, refreshMe, reloadCatalog, go, promotions } = useApp();
   const [addrId, setAddrId] = useState<number | null>(null);
   const addr = me?.addresses?.find((a: any) => a.id === addrId) ?? me?.addresses?.[0];
   const [nonce, setNonce] = useState(0);
@@ -214,7 +216,7 @@ export function CheckoutScreen() {
       <Card>
         {items.map(({ productId, qty }) => {
           const p = products.find((x) => x.id === productId);
-          return p && <Row key={p.id} gap={10} style={{ paddingVertical: 6 }}><Image source={productImages[p.id]} style={{ width: 48, height: 48, borderRadius: 10 }} /><View style={{ flex: 1 }}><T w="semibold">{name(p)}</T><T size={13} color={colors.muted}>{omr(p.price_baisa, lang)}</T></View><Stepper qty={qty} onChange={(q) => setQty(p.id, q)} /></Row>;
+          return p && <Row key={p.id} gap={10} style={{ paddingVertical: 6 }}><Image source={imageOf(p)} style={{ width: 48, height: 48, borderRadius: 10 }} /><View style={{ flex: 1 }}><T w="semibold">{name(p)}</T><T size={13} color={colors.muted}>{omr(p.price_baisa, lang)}</T></View><Stepper qty={qty} onChange={(q) => setQty(p.id, q)} /></Row>;
         })}
       </Card>
       <Card>
@@ -225,8 +227,11 @@ export function CheckoutScreen() {
       <PaymentPicker method={method} setMethod={setMethod} card={card} setCard={setCard} />
       {quote && (
         <Card>
+          {quote.lines.filter((l: any) => l.free).map((l: any) => { const p = products.find((x) => x.id === l.productId); const pr = promotions.find((x) => x.id === l.promoId); return p && <Row key={`free-${l.productId}`} style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{name(p)} × {l.qty}{pr ? ` · ${lang === 'ar' ? pr.name_ar : pr.name_en}` : ''}</T><T w="bold" color={colors.ok}>{t('freeItem')}</T></Row>; })}
           <Row style={{ justifyContent: 'space-between' }}><T>{t('goods')}</T><T>{omr(quote.goods_baisa, lang)}</T></Row>
-          <Row style={{ justifyContent: 'space-between' }}><T size={13} color={colors.muted}>{t('vatIncluded')}</T><T size={13} color={colors.muted}>{omr(vatOf(quote.goods_baisa), lang)}</T></Row>
+          <Row style={{ justifyContent: 'space-between' }}><T>{t('deliveryFee')}</T><T>{quote.delivery_fee_baisa > 0 ? omr(quote.delivery_fee_baisa, lang) : t('freeDelivery')}</T></Row>
+          <Row style={{ justifyContent: 'space-between' }}><T size={13} color={colors.muted}>{t('vatIncluded')}</T><T size={13} color={colors.muted}>{omr(vatOf(quote.goods_baisa + quote.delivery_fee_baisa), lang)}</T></Row>
+          {quote.to_free_delivery_baisa > 0 && <T size={13} color={colors.azure} style={{ marginTop: 6 }}>{t('addForFreeDelivery', { a: omr(quote.to_free_delivery_baisa, lang) })}</T>}
           {quote.deposit_baisa > 0 && <Row style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{t('depositNoVat')}</T><T>{omr(quote.deposit_baisa, lang)}</T></Row>}
           {quote.empties_expected > 0 && <T size={13} color={colors.azure} style={{ marginTop: 8 }}>♻ {t('swapNote', { e: quote.empties_expected })}</T>}
           {quote.new_bottles > 0 && <T size={13} color={colors.muted}>{t('depositNote', { n: quote.new_bottles })}</T>}
@@ -455,8 +460,9 @@ export function OrderScreen({ id, fresh }: { id: number; fresh?: boolean }) {
           </View>
           {o.empties_expected > 0 && !['delivered', 'cancelled', 'failed'].includes(o.status) && <Card style={{ backgroundColor: colors.tint, borderWidth: 0 }}><T w="semibold">♻ {t('keepEmpties', { n: o.empties_expected })}</T></Card>}
           <Card>
-            {o.items.map((i: any) => <Row key={i.id} style={{ justifyContent: 'space-between' }}><T>{lang === 'ar' ? i.name_ar : i.name_en} × {i.qty}</T><T>{omr(i.line_baisa, lang)}</T></Row>)}
-            <Row style={{ justifyContent: 'space-between' }}><T size={13} color={colors.muted}>{t('vatIncluded')}</T><T size={13} color={colors.muted}>{omr(vatOf(o.goods_baisa), lang)}</T></Row>
+            {o.items.map((i: any) => <Row key={i.id} style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{lang === 'ar' ? i.name_ar : i.name_en} × {i.qty}{i.is_free ? ` · ${lang === 'ar' ? i.promo_ar : i.promo_en}` : ''}</T><T color={i.is_free ? colors.ok : colors.navy}>{i.is_free ? t('freeItem') : omr(i.line_baisa, lang)}</T></Row>)}
+            <Row style={{ justifyContent: 'space-between' }}><T>{t('deliveryFee')}</T><T>{o.delivery_fee_baisa > 0 ? omr(o.delivery_fee_baisa, lang) : t('freeDelivery')}</T></Row>
+            <Row style={{ justifyContent: 'space-between' }}><T size={13} color={colors.muted}>{t('vatIncluded')}</T><T size={13} color={colors.muted}>{omr(vatOf(o.goods_baisa + o.delivery_fee_baisa), lang)}</T></Row>
             {o.deposit_baisa > 0 && <Row style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{t('depositNoVat')}</T><T>{omr(o.deposit_baisa, lang)}</T></Row>}
             <Row style={{ justifyContent: 'space-between', marginTop: 6 }}><T w="bold">{t('total')}</T><T w="bold">{omr(o.total_baisa, lang)}</T></Row>
             <Row gap={12} style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderColor: colors.line }}>

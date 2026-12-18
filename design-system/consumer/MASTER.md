@@ -70,7 +70,7 @@ Rules
 
 ## 5. Domain display rules
 
-- **Three ledgers, always separate**: Wallet balance (OMR), Bottle deposit held (OMR, refundable liability), Empties with you (18.9L bottle count). Separate cards or columns, never summed, never one line.
+- **Three ledgers, always separate**: Wallet balance (OMR), Bottle deposit held (OMR, refundable liability), Empties with you (5 Gallon bottle count). Separate cards or columns, never summed, never one line.
 - Returnable swaps: show "Swap N empties with the driver" before payment and "Keep N empties ready" on tracking.
 - Delivery days are not fixed per area: show the next days and the slot statuses from capacity. Never show a slot as bookable when the server says full or closed.
 - Demo/test states are labelled honestly: test card hint, demo OTP, NetSuite placeholder.

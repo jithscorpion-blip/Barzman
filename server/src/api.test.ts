@@ -42,7 +42,8 @@ test('customer journey: login, order with swap, admin delivers, balances update'
   assert.equal(ord.status, 200, JSON.stringify(ord.body));
   assert.equal(ord.body.empties_expected, 6);
   assert.equal(ord.body.deposit_baisa, 2000);
-  assert.equal(ord.body.total_baisa, 11000);
+  assert.equal(ord.body.delivery_fee_baisa, 1000); // OMR 9.000 of goods is under the OMR 10.000 free-delivery threshold
+  assert.equal(ord.body.total_baisa, 12000);
   assert.equal(ord.body.payment_status, 'paid');
 
   const declined = await call('POST', '/api/orders', {
@@ -94,7 +95,7 @@ test('subscription books first delivery; wallet order cancel refunds', async () 
     items: [{ productId: 'd189', qty: 2 }], addressId: me.addresses[0].id, deliveryDate: pick.date, slot: pick.slot, paymentMethod: 'wallet',
   }, token);
   assert.equal(o.status, 200, JSON.stringify(o.body));
-  assert.equal((await call('GET', '/api/me', undefined, token)).body.walletBaisa, 1000);
+  assert.equal((await call('GET', '/api/me', undefined, token)).body.walletBaisa, 0); // OMR 2.000 goods + OMR 1.000 delivery
   const c = await call('POST', `/api/orders/${o.body.id}/cancel`, {}, token);
   assert.equal(c.body.status, 'cancelled');
   assert.equal((await call('GET', '/api/me', undefined, token)).body.walletBaisa, 3000);
@@ -244,4 +245,47 @@ test('territories: a van never mixes areas; a pinned van keeps its territory', a
   assert.equal(move.body.error, 'territory_mismatch');
 
   await call('PATCH', `/api/admin/drivers/${v1.id}`, { territoryId: null }, admin);
+});
+
+test('offers: 10+1 promotion adds a free bottle, 10-pack bundle ships 11 bottles, free delivery from OMR 10', async () => {
+  const admin = (await call('POST', '/api/admin/login', { password: 'barzman-demo' })).body.token;
+  const offers = (await call('GET', '/api/admin/offers', undefined, admin)).body;
+  assert.equal(offers.bundles[0].id, 'r189x10');
+  assert.equal(offers.promotions.length, 2);
+  const token = (await call('POST', '/api/auth/verify', { phone: '+968 9777 2222', code: '1234' })).body.token;
+  const addr = (await call('POST', '/api/me/addresses', { label: 'Home', lat: 23.6135, lng: 58.4790 }, token)).body.addressId;
+
+  const q1 = (await call('POST', '/api/quote', { items: [{ productId: 'r189', qty: 10 }] }, token)).body;
+  assert.equal(q1.goods_baisa, 10000);
+  assert.equal(q1.delivery_fee_baisa, 0);
+  assert.deepEqual(q1.lines.filter((l: any) => l.free).map((l: any) => [l.productId, l.qty]), [['r189', 1]]);
+  const q2 = (await call('POST', '/api/quote', { items: [{ productId: 'p05', qty: 3 }] }, token)).body;
+  assert.equal(q2.delivery_fee_baisa, 1000);
+  assert.equal(q2.to_free_delivery_baisa, 7000);
+
+  // Edit the bundle price in the back office: OMR 9.500 is under the threshold, so delivery is charged.
+  const ed = await call('PATCH', '/api/admin/bundles/r189x10', { priceBaisa: 9500 }, admin);
+  assert.equal(ed.body.price_baisa, 9500);
+  const stockBefore = (await call('GET', '/api/admin/stock', undefined, admin)).body.rows.find((r: any) => r.product_id === 'r189').available;
+  const { date, slot } = await openSlot(token, addr, [{ productId: 'r189x10', qty: 1 }]);
+  const o = await call('POST', '/api/orders', { items: [{ productId: 'r189x10', qty: 1 }], addressId: addr, deliveryDate: date, slot, paymentMethod: 'cod' }, token);
+  assert.equal(o.status, 200, JSON.stringify(o.body));
+  assert.equal(o.body.goods_baisa, 9500);
+  assert.equal(o.body.delivery_fee_baisa, 1000);
+  assert.equal(o.body.new_bottles, 11); // 10 in the pack + 1 free, no empties held
+  assert.equal(o.body.deposit_baisa, 11000);
+  assert.equal(o.body.total_baisa, 9500 + 1000 + 11000);
+  assert.ok(o.body.items.some((i: any) => i.is_free && i.promo_en));
+  const stockAfter = (await call('GET', '/api/admin/stock', undefined, admin)).body.rows.find((r: any) => r.product_id === 'r189').available;
+  assert.equal(stockBefore - stockAfter, 11);
+
+  // A new promotion from the back office, switched off again.
+  const p = await call('POST', '/api/admin/promotions', { nameEn: 'Buy 5 get 1', nameAr: 'اشترِ ٥ واحصل على ١', productId: 'p05', buyQty: 5, freeQty: 1 }, admin);
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  const q3 = (await call('POST', '/api/quote', { items: [{ productId: 'p05', qty: 5 }] }, token)).body;
+  assert.equal(q3.lines.find((l: any) => l.free)?.qty, 1);
+  await call('PUT', `/api/admin/promotions/${p.body.id}`, { nameEn: 'Buy 5 get 1', nameAr: 'اشترِ ٥ واحصل على ١', productId: 'p05', buyQty: 5, freeQty: 1, active: false }, admin);
+  const q4 = (await call('POST', '/api/quote', { items: [{ productId: 'p05', qty: 5 }] }, token)).body;
+  assert.equal(q4.lines.some((l: any) => l.free), false);
+  await call('PATCH', '/api/admin/bundles/r189x10', { priceBaisa: 10000 }, admin);
 });

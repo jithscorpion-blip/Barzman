@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, type Area, type Me, type Product, type SlotT } from './api';
+import { api, type Area, type Delivery, type Me, type Product, type Promotion, type SlotT } from './api';
 import { t as tt, type Key, type Lang } from '../../shared/i18n';
 
 type Ctx = {
@@ -7,6 +7,7 @@ type Ctx = {
   token: string | null; setToken: (t: string | null) => void;
   me: Me | null; refreshMe: () => Promise<void>;
   products: Product[]; areas: Area[]; slots: SlotT[]; refreshCatalog: () => Promise<void>;
+  promotions: Promotion[]; delivery: Delivery | null;
   cart: Record<string, number>; setQty: (id: string, qty: number) => void; clearCart: () => void;
   name: (o: { name_en: string; name_ar: string }) => string;
 };
@@ -25,6 +26,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [slots, setSlots] = useState<SlotT[]>([]);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [cart, setCart] = useState<Record<string, number>>(() => stored('bz.cart', {}));
 
   useEffect(() => {
@@ -35,7 +38,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { localStorage.setItem('bz.cart', JSON.stringify(cart)); }, [cart]);
   const refreshCatalog = useCallback(async () => {
     const c = await api('/api/catalog');
-    setProducts(c.products); setAreas(c.areas); setSlots(c.slots);
+    setProducts(c.products); setAreas(c.areas); setSlots(c.slots); setPromotions(c.promotions ?? []); setDelivery(c.delivery ?? null);
   }, []);
   useEffect(() => { refreshCatalog(); }, [refreshCatalog]);
   // Stock can run out while items sit in the cart: trim the cart to what is still available.
@@ -61,13 +64,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { refreshMe(); }, [refreshMe]);
 
   const value = useMemo<Ctx>(() => ({
-    lang, setLang: setLangState, t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, slots, refreshCatalog, cart,
+    lang, setLang: setLangState, t: (k, v) => tt(lang, k, v), token, setToken, me, refreshMe, products, areas, slots, refreshCatalog, promotions, delivery, cart,
     setQty: (id, qty) => setCart((c) => {
       const max = Math.min(50, products.find((p) => p.id === id)?.available ?? 50);
       const n = { ...c }; if (qty <= 0 || max <= 0) delete n[id]; else n[id] = Math.min(qty, max); return n;
     }),
     clearCart: () => setCart({}),
     name: (o) => (lang === 'ar' ? o.name_ar : o.name_en),
-  }), [lang, token, me, refreshMe, products, areas, slots, refreshCatalog, cart]);
+  }), [lang, token, me, refreshMe, products, areas, slots, refreshCatalog, promotions, delivery, cart]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }

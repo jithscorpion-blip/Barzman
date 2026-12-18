@@ -379,7 +379,7 @@ export function Settings({ token }: Tok) {
   }, [token]);
   const run = async (fn: () => Promise<void>) => { setMsg(''); setErr(''); try { await fn(); setMsg(t('bo_saved')); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } };
   const toMin = (v: string) => { const [h, m] = v.split(':').map(Number); return h * 60 + (m || 0); };
-  const keys = ['baseUpp', 'serviceMin', 'serviceMax', 'maxShiftMin', 'truckFactor', 'roadFactor', 'urbanKmh', 'highwayKmh', 'urbanKm', 'horizonDays', 'cutoffMin', 'fewLeft'];
+  const keys = ['deliveryFeeBaisa', 'freeDeliveryFromBaisa', 'baseUpp', 'serviceMin', 'serviceMax', 'maxShiftMin', 'truckFactor', 'roadFactor', 'urbanKmh', 'highwayKmh', 'urbanKm', 'horizonDays', 'cutoffMin', 'fewLeft'];
   return (
     <div className="bo-grid2">
       {wh && (
@@ -437,5 +437,94 @@ export function Settings({ token }: Tok) {
         </section>
       )}
     </div>
+  );
+}
+
+// ---------- Offers: bundles and promotions ----------
+
+const toBaisa = (v: string) => Math.round(Number(v) * 1000);
+const fromBaisa = (b: number) => (b / 1000).toFixed(3);
+
+export function Offers({ token }: Tok) {
+  const { t, lang } = useApp();
+  const [data, setData] = useState<{ bundles: any[]; promotions: any[]; products: any[] } | null>(null);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const load = async () => setData(await api('/api/admin/offers', { token }));
+  useEffect(() => { load(); }, [token]);
+  const run = async (fn: () => Promise<unknown>) => { setMsg(''); setErr(''); try { await fn(); setMsg(t('bo_saved')); await load(); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } };
+  const [nb, setNb] = useState({ nameEn: '', nameAr: '', bundleOf: 'd189', bundleQty: 10, price: '10.000' });
+  const [np, setNp] = useState({ nameEn: '', nameAr: '', productId: 'r189', buyQty: 10, freeQty: 1, freeProductId: '' });
+  if (!data) return null;
+  const pname = (id: string | null) => { const p = data.products.find((x) => x.id === id); return p ? (lang === 'ar' ? p.name_ar : p.name_en) : ''; };
+  const bases = data.products.filter((p) => !p.bundle_of);
+  const sellable = data.products.filter((p) => p.active);
+  const promoBody = (p: any) => ({ nameEn: p.name_en, nameAr: p.name_ar, productId: p.product_id, buyQty: p.buy_qty, freeQty: p.free_qty, freeProductId: p.free_product_id || null, active: p.active, startsOn: p.starts_on || null, endsOn: p.ends_on || null });
+  const setBundle = (id: string, patch: object) => setData({ ...data, bundles: data.bundles.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
+  const setPromo = (id: number, patch: object) => setData({ ...data, promotions: data.promotions.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+  return (
+    <>
+      <section className="card bo-table">
+        <h3>{t('bo_bundles')}</h3>
+        <small className="muted">{t('bo_offersHint')}</small>
+        <div className="tscroll"><table>
+          <thead><tr><th>{t('bo_name')} EN</th><th>{t('bo_name')} AR</th><th>{t('bo_baseProduct')}</th><th>{t('bo_bundleQty')}</th><th>{t('bo_priceOmr')}</th><th>{t('active')}</th><th /></tr></thead>
+          <tbody>{data.bundles.map((b) => (
+            <tr key={b.id}>
+              <td><input className="tbl-input wide" value={b.name_en} onChange={(e) => setBundle(b.id, { name_en: e.target.value })} aria-label={`${b.id} EN`} /></td>
+              <td><input className="tbl-input wide" dir="rtl" value={b.name_ar} onChange={(e) => setBundle(b.id, { name_ar: e.target.value })} aria-label={`${b.id} AR`} /></td>
+              <td>{pname(b.bundle_of)}</td>
+              <td><input className="tbl-input" type="number" min={2} max={100} value={b.bundle_qty} onChange={(e) => setBundle(b.id, { bundle_qty: Number(e.target.value) })} aria-label={`${b.id} ${t('bo_bundleQty')}`} /></td>
+              <td><input className="tbl-input" type="number" step={0.1} min={0} value={b._price ?? fromBaisa(b.price_baisa)} onChange={(e) => setBundle(b.id, { _price: e.target.value })} aria-label={`${b.id} ${t('bo_priceOmr')}`} /></td>
+              <td><input type="checkbox" checked={b.active} onChange={(e) => setBundle(b.id, { active: e.target.checked })} style={{ width: 22, height: 22 }} aria-label={`${b.id} ${t('active')}`} /></td>
+              <td><button className="btn btn-sm" onClick={() => run(() => api(`/api/admin/bundles/${b.id}`, { token, method: 'PATCH', body: { nameEn: b.name_en, nameAr: b.name_ar, bundleQty: b.bundle_qty, priceBaisa: toBaisa(b._price ?? fromBaisa(b.price_baisa)), active: b.active } }))}>{t('save')}</button></td>
+            </tr>
+          ))}
+            <tr>
+              <td><input className="tbl-input wide" placeholder={t('bo_newBundle')} value={nb.nameEn} onChange={(e) => setNb({ ...nb, nameEn: e.target.value })} aria-label={`${t('bo_newBundle')} EN`} /></td>
+              <td><input className="tbl-input wide" dir="rtl" value={nb.nameAr} onChange={(e) => setNb({ ...nb, nameAr: e.target.value })} aria-label={`${t('bo_newBundle')} AR`} /></td>
+              <td><select value={nb.bundleOf} onChange={(e) => setNb({ ...nb, bundleOf: e.target.value })} aria-label={t('bo_baseProduct')}>{bases.map((p) => <option key={p.id} value={p.id}>{lang === 'ar' ? p.name_ar : p.name_en}</option>)}</select></td>
+              <td><input className="tbl-input" type="number" min={2} max={100} value={nb.bundleQty} onChange={(e) => setNb({ ...nb, bundleQty: Number(e.target.value) })} aria-label={t('bo_bundleQty')} /></td>
+              <td><input className="tbl-input" type="number" step={0.1} min={0} value={nb.price} onChange={(e) => setNb({ ...nb, price: e.target.value })} aria-label={t('bo_priceOmr')} /></td>
+              <td />
+              <td><button className="btn btn-sm" disabled={nb.nameEn.trim().length < 2 || nb.nameAr.trim().length < 2} onClick={() => run(async () => { await api('/api/admin/bundles', { token, body: { nameEn: nb.nameEn, nameAr: nb.nameAr, bundleOf: nb.bundleOf, bundleQty: nb.bundleQty, priceBaisa: toBaisa(nb.price) } }); setNb({ ...nb, nameEn: '', nameAr: '' }); })}>{t('bo_create')}</button></td>
+            </tr>
+          </tbody>
+        </table></div>
+      </section>
+      <section className="card bo-table">
+        <h3>{t('bo_promotions')}</h3>
+        <div className="tscroll"><table>
+          <thead><tr><th>{t('bo_name')} EN</th><th>{t('bo_name')} AR</th><th>{t('product')}</th><th>{t('bo_buyQty')}</th><th>{t('bo_freeQty')}</th><th>{t('bo_freeProduct')}</th><th>{t('bo_startsOn')}</th><th>{t('bo_endsOn')}</th><th>{t('active')}</th><th /></tr></thead>
+          <tbody>{data.promotions.map((p) => (
+            <tr key={p.id}>
+              <td><input className="tbl-input mid" value={p.name_en} onChange={(e) => setPromo(p.id, { name_en: e.target.value })} aria-label={`${p.id} EN`} /></td>
+              <td><input className="tbl-input mid" dir="rtl" value={p.name_ar} onChange={(e) => setPromo(p.id, { name_ar: e.target.value })} aria-label={`${p.id} AR`} /></td>
+              <td><select className="offer-sel" value={p.product_id} onChange={(e) => setPromo(p.id, { product_id: e.target.value })} aria-label={t('product')}>{sellable.map((x) => <option key={x.id} value={x.id}>{lang === 'ar' ? x.name_ar : x.name_en}</option>)}</select></td>
+              <td><input className="tbl-input narrow" type="number" min={1} max={100} value={p.buy_qty} onChange={(e) => setPromo(p.id, { buy_qty: Number(e.target.value) })} aria-label={t('bo_buyQty')} /></td>
+              <td><input className="tbl-input narrow" type="number" min={1} max={100} value={p.free_qty} onChange={(e) => setPromo(p.id, { free_qty: Number(e.target.value) })} aria-label={t('bo_freeQty')} /></td>
+              <td><select className="offer-sel" value={p.free_product_id ?? ''} onChange={(e) => setPromo(p.id, { free_product_id: e.target.value || null })} aria-label={t('bo_freeProduct')}><option value="">{t('bo_sameProduct')}</option>{sellable.map((x) => <option key={x.id} value={x.id}>{lang === 'ar' ? x.name_ar : x.name_en}</option>)}</select></td>
+              <td><input type="date" value={p.starts_on ?? ''} onChange={(e) => setPromo(p.id, { starts_on: e.target.value || null })} aria-label={t('bo_startsOn')} /></td>
+              <td><input type="date" value={p.ends_on ?? ''} onChange={(e) => setPromo(p.id, { ends_on: e.target.value || null })} aria-label={t('bo_endsOn')} /></td>
+              <td><input type="checkbox" checked={p.active} onChange={(e) => setPromo(p.id, { active: e.target.checked })} style={{ width: 22, height: 22 }} aria-label={t('active')} /></td>
+              <td><button className="btn btn-sm" onClick={() => run(() => api(`/api/admin/promotions/${p.id}`, { token, method: 'PUT', body: promoBody(p) }))}>{t('save')}</button></td>
+            </tr>
+          ))}
+            <tr>
+              <td><input className="tbl-input mid" placeholder={t('bo_newPromotion')} value={np.nameEn} onChange={(e) => setNp({ ...np, nameEn: e.target.value })} aria-label={`${t('bo_newPromotion')} EN`} /></td>
+              <td><input className="tbl-input mid" dir="rtl" value={np.nameAr} onChange={(e) => setNp({ ...np, nameAr: e.target.value })} aria-label={`${t('bo_newPromotion')} AR`} /></td>
+              <td><select className="offer-sel" value={np.productId} onChange={(e) => setNp({ ...np, productId: e.target.value })} aria-label={t('product')}>{sellable.map((x) => <option key={x.id} value={x.id}>{lang === 'ar' ? x.name_ar : x.name_en}</option>)}</select></td>
+              <td><input className="tbl-input narrow" type="number" min={1} max={100} value={np.buyQty} onChange={(e) => setNp({ ...np, buyQty: Number(e.target.value) })} aria-label={t('bo_buyQty')} /></td>
+              <td><input className="tbl-input narrow" type="number" min={1} max={100} value={np.freeQty} onChange={(e) => setNp({ ...np, freeQty: Number(e.target.value) })} aria-label={t('bo_freeQty')} /></td>
+              <td><select className="offer-sel" value={np.freeProductId} onChange={(e) => setNp({ ...np, freeProductId: e.target.value })} aria-label={t('bo_freeProduct')}><option value="">{t('bo_sameProduct')}</option>{sellable.map((x) => <option key={x.id} value={x.id}>{lang === 'ar' ? x.name_ar : x.name_en}</option>)}</select></td>
+              <td /><td /><td />
+              <td><button className="btn btn-sm" disabled={np.nameEn.trim().length < 2 || np.nameAr.trim().length < 2} onClick={() => run(async () => { await api('/api/admin/promotions', { token, body: { ...np, freeProductId: np.freeProductId || null } }); setNp({ ...np, nameEn: '', nameAr: '' }); })}>{t('bo_create')}</button></td>
+            </tr>
+          </tbody>
+        </table></div>
+        {msg && <p className="ok" role="status">{msg}</p>}
+        {err && <p className="err" role="alert">{err}</p>}
+      </section>
+    </>
   );
 }
