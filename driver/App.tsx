@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, BackHandler, View } from 'react-native';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
@@ -23,7 +23,11 @@ function Router() {
     case 'stop': screen = <StopScreen key={route.id} id={route.id} />; break;
     case 'close': screen = <CloseScreen />; break;
   }
-  return <View style={{ flex: 1, backgroundColor: colors.ice }}><StatusBar style="light" />{screen}</View>;
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.ice }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <StatusBar style="light" />{screen}
+    </KeyboardAvoidingView>
+  );
 }
 
 export default function App() {

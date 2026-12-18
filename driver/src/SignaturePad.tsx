@@ -11,6 +11,9 @@ export function SignaturePad({ value, onChange }: { value: string; onChange: (pa
   const pan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
+    // Keep the gesture while signing so the page does not scroll under the finger.
+    onPanResponderTerminationRequest: () => false,
+    onShouldBlockNativeResponder: () => true,
     onPanResponderGrant: (e) => {
       const { locationX: x, locationY: y } = e.nativeEvent;
       cur.current += `M${x.toFixed(0)} ${y.toFixed(0)} `;

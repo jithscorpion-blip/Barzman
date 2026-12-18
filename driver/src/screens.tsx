@@ -1,10 +1,10 @@
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Linking, Platform, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Platform, Pressable, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fmtDate, fmtTime, hhmm, omr, type Key } from '../../shared/i18n';
-import { api, Btn, Card, Chip, colors, ErrorLine, Field, omanDate, Pill, Row, Stepper, T, toBaisa, useApp, type Day, type Stop } from './core';
+import { api, Btn, Card, Chip, colors, ErrorLine, Field, KScroll, omanDate, Pill, Row, Stepper, T, toBaisa, useApp, type Day, type Stop } from './core';
 import { RouteMap } from './RouteMap';
 import { SignaturePad } from './SignaturePad';
 
@@ -33,10 +33,10 @@ function Screen({ title, children, onBack, refresh }: { title: string; children:
           <T color={colors.white} w="semibold">{lang === 'ar' ? 'English' : 'عربي'}</T>
         </Pressable>
       </Row>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled"
+      <KScroll contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32 }}
         refreshControl={refresh ? <RefreshControl refreshing={busy} onRefresh={async () => { setBusy(true); await refresh(); setBusy(false); }} /> : undefined}>
         {children}
-      </ScrollView>
+      </KScroll>
     </View>
   );
 }
