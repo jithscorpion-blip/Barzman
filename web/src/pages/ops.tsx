@@ -232,63 +232,63 @@ export function Stock({ token }: Tok) {
 
 // ---------- Roster ----------
 
+/**
+ * One table: a row per van (driver, territory, pallets, active) and one tap per day to put the van
+ * on or off for the whole day. Stops already on a van taken off go back to planning.
+ */
 export function Roster({ token }: Tok) {
   const { t, lang } = useApp();
   const [data, setData] = useState<any>(null);
-  const [err, setErr] = useState('');
   const [terr, setTerr] = useState<any[]>([]);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
   const load = async () => setData(await api('/api/admin/roster', { token }));
   useEffect(() => { load(); api('/api/admin/territories', { token }).then((r) => setTerr(r.territories)); }, [token]);
   const off = useMemo(() => new Set((data?.off ?? []).map((o: any) => `${o.day}|${o.driver_id}|${o.slot_id}`)), [data]);
-  const stops = (day: string, d: number, s: string) => data.load.find((l: any) => l.day === day && l.driver_id === d && l.slot_id === s)?.stops ?? 0;
-  const toggle = async (day: string, driverId: number, slotId: string) => {
-    await api('/api/admin/roster', { token, body: { day, driverId, slotId, off: !off.has(`${day}|${driverId}|${slotId}`) } });
-    load();
-  };
+  if (!data) return null;
+  const offSlots = (day: string, d: number) => data.slots.filter((s: any) => off.has(`${day}|${d}|${s.id}`)).length;
+  const stops = (day: string, d: number) => data.load.filter((l: any) => l.day === day && l.driver_id === d).reduce((a: number, l: any) => a + l.stops, 0);
   const patch = async (id: number, body: object) => {
     setErr('');
     try { await api(`/api/admin/drivers/${id}`, { token, method: 'PATCH', body }); load(); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); }
   };
-  if (!data) return null;
+  // A partly-off day turns fully on; a fully-on day turns fully off.
+  const toggleDay = async (day: string, d: number) => {
+    const goOff = offSlots(day, d) === 0;
+    setBusy(`${day}|${d}`);
+    try { for (const s of data.slots) await api('/api/admin/roster', { token, body: { day, driverId: d, slotId: s.id, off: goOff } }); }
+    finally { setBusy(''); load(); }
+  };
   return (
-    <>
-      <section className="card bo-table">
-        <h3>{t('bo_trucks')}</h3>
-        <div className="tscroll"><table>
-          <thead><tr><th>{t('van')}</th><th>{t('driver')}</th><th>{t('bo_pallets')}</th><th>{t('bo_capacity')}</th><th>{t('bo_territory')}</th><th>{t('bo_onDuty')}</th></tr></thead>
-          <tbody>{data.drivers.map((d: any) => (
-            <tr key={d.id}><td>{d.van_no}</td><td>{d.name}</td>
-              <td><input className="tbl-input" type="number" min={1} max={30} defaultValue={d.pallets} aria-label={`${d.van_no} ${t('bo_pallets')}`} onBlur={(e) => Number(e.target.value) !== d.pallets && patch(d.id, { pallets: Number(e.target.value) })} /></td>
-              <td>{d.pallets * data.baseUpp}</td>
-              <td><select value={d.territory_id ?? ''} aria-label={`${d.van_no} ${t('bo_territory')}`} onChange={(e) => patch(d.id, { territoryId: e.target.value || null })}>
-                <option value="">{t('bo_territoryAuto')}</option>
-                {terr.map((x) => <option key={x.id} value={x.id}>{lang === 'ar' ? x.name_ar : x.name_en}</option>)}
-              </select></td>
-              <td><input type="checkbox" checked={d.active} onChange={(e) => patch(d.id, { active: e.target.checked })} aria-label={`${d.van_no} ${t('bo_onDuty')}`} style={{ width: 22, height: 22 }} /></td></tr>
-          ))}</tbody>
-        </table></div>
-        <small className="muted">{t('bo_territoryHint')}</small>
-        {err && <p className="err">{err}</p>}
-      </section>
-      <section className="card bo-table">
-        <h3>{t('bo_roster')}</h3>
-        <small className="muted">{t('bo_rosterHint')}</small>
-        <div className="tscroll"><table className="roster">
-          <thead>
-            <tr><th />{data.days.map((day: string) => <th key={day} colSpan={data.slots.length}>{fmtDate(lang, day)}</th>)}</tr>
-            <tr><th>{t('van')}</th>{data.days.map((day: string) => data.slots.map((s: any) => <th key={day + s.id}><small>{s.label.slice(0, 5)}</small></th>))}</tr>
-          </thead>
-          <tbody>{data.drivers.filter((d: any) => d.active).map((d: any) => (
-            <tr key={d.id}><td>{d.van_no}<br /><small className="muted">{d.name}</small></td>
-              {data.days.map((day: string) => data.slots.map((s: any) => {
-                const isOff = off.has(`${day}|${d.id}|${s.id}`);
-                const n = stops(day, d.id, s.id);
-                return <td key={day + s.id}><button className={isOff ? 'rcell off' : 'rcell'} aria-pressed={!isOff} aria-label={`${d.van_no} ${day} ${s.label}`} onClick={() => toggle(day, d.id, s.id)}>{isOff ? t('bo_offDuty').slice(0, 3) : n || '✓'}</button></td>;
-              }))}</tr>
-          ))}</tbody>
-        </table></div>
-      </section>
-    </>
+    <section className="card bo-table">
+      <h3>{t('bo_roster')}</h3>
+      <small className="muted">{t('bo_rosterHint')}</small>
+      <div className="tscroll"><table className="roster">
+        <thead><tr><th>{t('van')}</th><th>{t('bo_territory')}</th><th>{t('bo_pallets')}</th><th>{t('active')}</th>
+          {data.days.map((day: string) => <th key={day}>{fmtDate(lang, day)}</th>)}</tr></thead>
+        <tbody>{data.drivers.map((d: any) => (
+          <tr key={d.id} className={d.active ? '' : 'is-inactive'}>
+            <td><b>{d.van_no}</b><br /><small className="muted">{d.name}</small></td>
+            <td><select value={d.territory_id ?? ''} aria-label={`${d.van_no} ${t('bo_territory')}`} onChange={(e) => patch(d.id, { territoryId: e.target.value || null })}>
+              <option value="">{t('bo_territoryAuto')}</option>
+              {terr.map((x) => <option key={x.id} value={x.id}>{lang === 'ar' ? x.name_ar : x.name_en}</option>)}
+            </select></td>
+            <td><input className="tbl-input narrow" type="number" min={1} max={30} defaultValue={d.pallets} aria-label={`${d.van_no} ${t('bo_pallets')}`} onBlur={(e) => Number(e.target.value) !== d.pallets && patch(d.id, { pallets: Number(e.target.value) })} /><br /><small className="muted">EF {d.pallets * data.baseUpp}</small></td>
+            <td><input type="checkbox" checked={d.active} onChange={(e) => patch(d.id, { active: e.target.checked })} aria-label={`${d.van_no} ${t('active')}`} style={{ width: 22, height: 22 }} /></td>
+            {data.days.map((day: string) => {
+              const n = offSlots(day, d.id);
+              const state = !d.active || n === data.slots.length ? 'off' : n > 0 ? 'part' : 'on';
+              const k = stops(day, d.id);
+              return <td key={day}><button className={`rcell ${state === 'on' ? '' : state}`} disabled={!d.active || busy === `${day}|${d.id}`} aria-pressed={state !== 'off'}
+                aria-label={`${d.van_no} ${fmtDate(lang, day)}`} onClick={() => toggleDay(day, d.id)}>
+                {state === 'off' ? t('bo_dayOff') : state === 'part' ? t('bo_partDay') : k ? t('bo_stopsN', { n: k }) : t('bo_dayOn')}</button></td>;
+            })}
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <small className="muted">{t('bo_territoryHint')}</small>
+      {err && <p className="err">{err}</p>}
+    </section>
   );
 }
 

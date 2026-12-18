@@ -325,3 +325,5 @@ tbody tr:hover, tbody tr.on { background: var(--ice); }
 .tbl-input.wide { width: 180px; }
 .tbl-input.mid { width: 140px; } .tbl-input.narrow { width: 64px; }
 .offer-sel { min-width: 170px; }
+.rcell { min-width: 72px; min-height: 44px; }
+.rcell.part { background: var(--warn-tint); color: var(--warn); }
