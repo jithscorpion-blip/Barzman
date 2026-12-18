@@ -69,7 +69,7 @@ test('customer journey: login, order with swap, admin delivers, balances update'
 
 test('subscription books first delivery; wallet order cancel refunds', async () => {
   const token = (await call('POST', '/api/auth/verify', { phone: '+968 9123 4567', code: '1234', name: 'Test' })).body.token;
-  let me = (await call('POST', '/api/me/addresses', { label: 'Home', areaId: 'sohar', building: 'Villa 1' }, token)).body;
+  let me = (await call('POST', '/api/me/addresses', { label: 'Home', areaId: 'sohar', building: 'Villa 1' }, token)).body.me;
   const sub = await call('POST', '/api/subscriptions', {
     productId: 'r189', qty: 2, frequency: 'weekly', addressId: me.addresses[0].id, deliveryDay: 0, slot: '09:00-13:00', paymentMethod: 'cod',
   }, token);
@@ -94,4 +94,33 @@ test('subscription books first delivery; wallet order cancel refunds', async () 
 test('customers cannot use admin endpoints', async () => {
   const token = (await call('POST', '/api/auth/verify', { phone: DEMO_PHONE, code: '1234' })).body.token;
   assert.equal((await call('GET', '/api/admin/orders', undefined, token)).status, 401);
+});
+
+test('map addresses: pin picks the area, outside pins are refused, in-use addresses cannot be removed', async () => {
+  const token = (await call('POST', '/api/auth/verify', { phone: '+968 9555 0000', code: '1234' })).body.token;
+  const near = await call('GET', '/api/areas/nearest?lat=23.6135&lng=58.4790');
+  assert.equal(near.body.area.id, 'qurum');
+  assert.equal(near.body.covered, true);
+
+  const office = await call('POST', '/api/me/addresses', { label: 'Office', lat: 23.6135, lng: 58.4790, building: 'Tower 2', geoText: 'Qurum' }, token);
+  assert.equal(office.status, 200, JSON.stringify(office.body));
+  const home = await call('POST', '/api/me/addresses', { label: 'Home', lat: 24.3500, lng: 56.7100, makeDefault: false }, token);
+  assert.equal(home.status, 200, JSON.stringify(home.body));
+  let me = home.body.me;
+  assert.equal(me.addresses.length, 2);
+  assert.equal(me.addresses[0].label, 'Office'); // still the default
+  assert.equal(me.addresses.find((a: any) => a.label === 'Home').area_id, 'sohar');
+
+  const far = await call('POST', '/api/me/addresses', { label: 'Desert', lat: 19.5, lng: 55.0 }, token);
+  assert.equal(far.body.error, 'outside_area');
+
+  // Move the office pin to Ruwi: area follows the pin
+  me = (await call('PATCH', `/api/me/addresses/${office.body.addressId}`, { lat: 23.5990, lng: 58.5440 }, token)).body;
+  assert.equal(me.addresses.find((a: any) => a.id === office.body.addressId).area_id, 'ruwi');
+
+  const slots = (await call('GET', '/api/areas/ruwi/slots')).body;
+  await call('POST', '/api/orders', { items: [{ productId: 'p05', qty: 1 }], addressId: office.body.addressId, deliveryDate: slots.dates[0], slot: slots.slots[0], paymentMethod: 'cod' }, token);
+  assert.equal((await call('DELETE', `/api/me/addresses/${office.body.addressId}`, undefined, token)).body.error, 'address_in_use');
+  me = (await call('DELETE', `/api/me/addresses/${home.body.addressId}`, undefined, token)).body;
+  assert.equal(me.addresses.length, 1);
 });

@@ -77,6 +77,14 @@ const en = {
   bo_next: 'Move to', bo_deliver: 'Mark delivered', bo_emptiesCollected: 'Empties collected', bo_filterDate: 'Delivery date',
   bo_route: 'Route', bo_customer: 'Customer', bo_items: 'Items', bo_payment: 'Payment', bo_status: 'Status',
   bo_fail: 'Mark failed', bo_refresh: 'Refresh',
+  addressBook: 'Saved addresses', newAddress: 'New address', editAddress: 'Edit address', useMyLocation: 'Use my current location',
+  locating: 'Finding you…', pinHint: 'Drag the pin or tap the map to the exact door.', locationDenied: 'Location permission was refused. Move the pin by hand.',
+  areaMatched: '{a} · route {r} · delivers {d}', outsideArea: 'This pin is outside our delivery areas.',
+  labelHome: 'Home', labelOffice: 'Office', labelOther: 'Other', flat: 'Building, villa, flat', makeDefault: 'Set as default',
+  isDefault: 'Default', edit: 'Edit', remove: 'Remove', saveAddress: 'Save address', addressName: 'Name for this address',
+  openInMaps: 'Open in Maps', noPin: 'No map pin', choose: 'Choose',
+  err_outside_area: 'That location is outside our delivery areas.', err_address_in_use: 'This address has an open order or subscription.',
+  err_too_many_addresses: 'You can save up to 10 addresses.', err_area_required: 'Set a pin on the map first.',
 };
 
 export type Key = keyof typeof en;
@@ -147,6 +155,14 @@ const ar: Record<Key, string> = {
   bo_next: 'نقل إلى', bo_deliver: 'تم التوصيل', bo_emptiesCollected: 'الفارغة المستلمة', bo_filterDate: 'تاريخ التوصيل',
   bo_route: 'الخط', bo_customer: 'العميل', bo_items: 'المنتجات', bo_payment: 'الدفع', bo_status: 'الحالة',
   bo_fail: 'تعذر التوصيل', bo_refresh: 'تحديث',
+  addressBook: 'العناوين المحفوظة', newAddress: 'عنوان جديد', editAddress: 'تعديل العنوان', useMyLocation: 'استخدم موقعي الحالي',
+  locating: 'جارٍ تحديد موقعك…', pinHint: 'اسحب الدبوس أو اضغط على الخريطة عند الباب بالضبط.', locationDenied: 'تم رفض إذن الموقع. حرّك الدبوس يدوياً.',
+  areaMatched: '{a} · خط {r} · التوصيل {d}', outsideArea: 'هذا الموقع خارج مناطق التوصيل.',
+  labelHome: 'المنزل', labelOffice: 'المكتب', labelOther: 'أخرى', flat: 'المبنى، الفيلا، الشقة', makeDefault: 'اجعله الافتراضي',
+  isDefault: 'افتراضي', edit: 'تعديل', remove: 'حذف', saveAddress: 'حفظ العنوان', addressName: 'اسم هذا العنوان',
+  openInMaps: 'افتح في الخرائط', noPin: 'بدون موقع على الخريطة', choose: 'اختر',
+  err_outside_area: 'هذا الموقع خارج مناطق التوصيل.', err_address_in_use: 'لهذا العنوان طلب أو اشتراك مفتوح.',
+  err_too_many_addresses: 'يمكنك حفظ حتى ١٠ عناوين.', err_area_required: 'حدد الموقع على الخريطة أولاً.',
 };
 
 const dict: Record<Lang, Record<Key, string>> = { en, ar };

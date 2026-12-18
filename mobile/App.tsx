@@ -7,6 +7,7 @@ import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { IBMPlexSansArabic_400Regular, IBMPlexSansArabic_600SemiBold, IBMPlexSansArabic_700Bold } from '@expo-google-fonts/ibm-plex-sans-arabic';
 import { AppProvider, colors, Row, T, TABS, useApp } from './src/core';
+import { AddressScreen } from './src/address';
 import { AccountScreen, CheckoutScreen, HomeScreen, LoginScreen, OrderScreen, OrdersScreen, ShopScreen, SubscribeScreen } from './src/screens';
 
 function TabBar() {
@@ -47,6 +48,7 @@ function Router() {
     case 'checkout': screen = <CheckoutScreen />; break;
     case 'subscribe': screen = <SubscribeScreen />; break;
     case 'login': screen = <LoginScreen />; break;
+    case 'address': screen = <AddressScreen key={route.id ?? 'new'} id={route.id} />; break;
     case 'order': screen = <OrderScreen key={route.id} id={route.id} fresh={route.fresh} />; break;
   }
   const insets = useSafeAreaInsets();

@@ -120,7 +120,8 @@ export function Admin() {
               <section className="card bo-detail">
                 <div className="sec-head"><h3>{sel.number}</h3><StatusBadge s={sel.status} /></div>
                 <p><b>{sel.customer_name}</b> · <span dir="ltr">{sel.customer_phone}</span><br />
-                  <small className="muted">{sel.address_label} · {sel.area_en} · {sel.building} {sel.address_notes && `· ${sel.address_notes}`}</small></p>
+                  <small className="muted">{sel.address_label} · {sel.area_en} · {sel.building} {sel.address_notes && `· ${sel.address_notes}`}</small>
+                  {sel.lat != null && <><br /><a className="link" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${sel.lat},${sel.lng}`}>📍 {t('openInMaps')}</a> <small className="muted">{sel.geo_text}</small></>}</p>
                 <p className="muted">{sel.driver_name} · {sel.van_no}</p>
                 {sel.items.map((i: any) => <div key={i.id} className="sumrow"><span>{i.name_en} × {i.qty}</span><span>{omr(i.line_baisa, lang)}</span></div>)}
                 {sel.deposit_baisa > 0 && <div className="sumrow"><span>{t('deposit')}</span><span>{omr(sel.deposit_baisa, lang)}</span></div>}

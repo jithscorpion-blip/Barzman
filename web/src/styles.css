@@ -224,3 +224,23 @@ tbody tr:hover, tbody tr.on { background: var(--ice); }
 }
 .mt { margin-top: 20px; }
 .grid3 + .card, .grid3 + .grid2 { margin-top: 16px; }
+
+/* address book + map */
+.mapbox { width: 100%; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; z-index: 0; }
+.maphead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.bz-pin { background: none; border: 0; }
+.addr-editor { display: grid; gap: 8px; }
+.addr-list { display: grid; gap: 8px; }
+.addr { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 14px; padding: 12px; }
+.addr.on { border-color: var(--azure); background: #f4f9fd; }
+.addr input[type=radio] { width: auto; margin-top: 4px; }
+.addr .tag { margin: 0 0 0 6px; }
+.addr-actions { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; font-size: 13px; }
+.small { font-size: 13px; }
+.danger { color: var(--err); }
+.flabel { font-weight: 600; font-size: 14px; display: block; margin-bottom: 6px; }
+.ok-hint { background: #e7f5ec; color: var(--ok); }
+.leaflet-container { font-family: var(--body); }
+.form label.radio { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.hdr { z-index: 1000; }
+.cartbar { z-index: 1000; }

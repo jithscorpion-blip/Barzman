@@ -8,15 +8,15 @@ const DEMO_PRICE = 1000; // OMR 1.000 for every product in the demo
 const DEMO_DEPOSIT = 1000; // OMR 1.000 refundable deposit per returnable bottle
 
 export const areas = [
-  { id: 'khuwair', en: 'Al Khuwair', ar: 'الخوير', route: 'MCT-01', days: [0, 3], slots: ['09:00-12:00', '16:00-19:00'] },
-  { id: 'qurum', en: 'Qurum', ar: 'القرم', route: 'MCT-01', days: [0, 3], slots: ['09:00-12:00', '16:00-19:00'] },
-  { id: 'ghubra', en: 'Al Ghubra', ar: 'الغبرة', route: 'MCT-02', days: [1, 4], slots: ['09:00-12:00', '16:00-19:00'] },
-  { id: 'bausher', en: 'Bausher', ar: 'بوشر', route: 'MCT-02', days: [1, 4], slots: ['09:00-12:00', '16:00-19:00'] },
-  { id: 'mawaleh', en: 'Al Mawaleh', ar: 'الموالح', route: 'MCT-03', days: [2, 5], slots: ['09:00-12:00', '16:00-19:00'] },
-  { id: 'seeb', en: 'Seeb', ar: 'السيب', route: 'MCT-03', days: [2, 5], slots: ['09:00-12:00', '16:00-19:00'] },
-  { id: 'ruwi', en: 'Ruwi', ar: 'روي', route: 'MCT-04', days: [0, 2, 4], slots: ['08:00-11:00', '15:00-18:00'] },
-  { id: 'barka', en: 'Barka', ar: 'بركاء', route: 'BAT-01', days: [1, 5], slots: ['09:00-13:00'] },
-  { id: 'sohar', en: 'Sohar', ar: 'صحار', route: 'SOH-01', days: [0, 3], slots: ['09:00-13:00', '16:00-19:00'] },
+  { id: 'khuwair', lat: 23.588, lng: 58.428, en: 'Al Khuwair', ar: 'الخوير', route: 'MCT-01', days: [0, 3], slots: ['09:00-12:00', '16:00-19:00'] },
+  { id: 'qurum', lat: 23.614, lng: 58.478, en: 'Qurum', ar: 'القرم', route: 'MCT-01', days: [0, 3], slots: ['09:00-12:00', '16:00-19:00'] },
+  { id: 'ghubra', lat: 23.594, lng: 58.395, en: 'Al Ghubra', ar: 'الغبرة', route: 'MCT-02', days: [1, 4], slots: ['09:00-12:00', '16:00-19:00'] },
+  { id: 'bausher', lat: 23.56, lng: 58.405, en: 'Bausher', ar: 'بوشر', route: 'MCT-02', days: [1, 4], slots: ['09:00-12:00', '16:00-19:00'] },
+  { id: 'mawaleh', lat: 23.585, lng: 58.27, en: 'Al Mawaleh', ar: 'الموالح', route: 'MCT-03', days: [2, 5], slots: ['09:00-12:00', '16:00-19:00'] },
+  { id: 'seeb', lat: 23.67, lng: 58.19, en: 'Seeb', ar: 'السيب', route: 'MCT-03', days: [2, 5], slots: ['09:00-12:00', '16:00-19:00'] },
+  { id: 'ruwi', lat: 23.598, lng: 58.545, en: 'Ruwi', ar: 'روي', route: 'MCT-04', days: [0, 2, 4], slots: ['08:00-11:00', '15:00-18:00'] },
+  { id: 'barka', lat: 23.68, lng: 57.88, en: 'Barka', ar: 'بركاء', route: 'BAT-01', days: [1, 5], slots: ['09:00-13:00'] },
+  { id: 'sohar', lat: 24.347, lng: 56.709, en: 'Sohar', ar: 'صحار', route: 'SOH-01', days: [0, 3], slots: ['09:00-13:00', '16:00-19:00'] },
 ];
 
 export const products = [
@@ -78,9 +78,9 @@ export async function seed(reset = false) {
   await tx(async (c) => {
     for (const a of areas) {
       await c.query(
-        `insert into areas (id,name_en,name_ar,route_code,delivery_days,slots) values ($1,$2,$3,$4,$5,$6)
-         on conflict (id) do update set name_en=$2,name_ar=$3,route_code=$4,delivery_days=$5,slots=$6`,
-        [a.id, a.en, a.ar, a.route, a.days, a.slots],
+        `insert into areas (id,name_en,name_ar,route_code,delivery_days,slots,lat,lng) values ($1,$2,$3,$4,$5,$6,$7,$8)
+         on conflict (id) do update set name_en=$2,name_ar=$3,route_code=$4,delivery_days=$5,slots=$6,lat=$7,lng=$8`,
+        [a.id, a.en, a.ar, a.route, a.days, a.slots, a.lat, a.lng],
       );
     }
     let sort = 0;
@@ -104,7 +104,7 @@ export async function seed(reset = false) {
       const [cu] = await q(c,
         `insert into customers (phone,name,wallet_baisa,bottles_held,deposit_baisa) values ($1,'Ahmed',5000,6,6000) returning id`,
         [DEMO_PHONE]);
-      await c.query(`insert into addresses (customer_id,label,area_id,building,notes) values ($1,'Home','khuwair','Building 12, Way 3021','Flat 4, 2nd floor')`, [cu.id]);
+      await c.query(`insert into addresses (customer_id,label,area_id,building,notes,lat,lng,geo_text) values ($1,'Home','khuwair','Building 12, Way 3021','Flat 4, 2nd floor',23.5893,58.4262,'Way 3021, Al Khuwair, Muscat')`, [cu.id]);
       await c.query(`insert into wallet_ledger (customer_id,kind,amount_baisa,balance_after,ref) values ($1,'topup',5000,5000,'Opening demo balance')`, [cu.id]);
       await c.query(`insert into bottle_ledger (customer_id,bottles_delta,deposit_delta,bottles_after,deposit_after,note) values ($1,6,6000,6,6000,'Opening demo balance')`, [cu.id]);
     }

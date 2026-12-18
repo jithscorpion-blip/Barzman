@@ -35,7 +35,8 @@ export const productImages: Record<string, any> = {
 // ---------- Navigation (small stack + tabs, no native modules needed) ----------
 export type Route =
   | { name: 'home' } | { name: 'shop' } | { name: 'orders' } | { name: 'account' }
-  | { name: 'checkout' } | { name: 'subscribe' } | { name: 'login' } | { name: 'order'; id: number; fresh?: boolean };
+  | { name: 'checkout' } | { name: 'subscribe' } | { name: 'login' } | { name: 'order'; id: number; fresh?: boolean }
+  | { name: 'address'; id?: number };
 export const TABS = ['home', 'shop', 'orders', 'account'] as const;
 
 // ---------- App state ----------

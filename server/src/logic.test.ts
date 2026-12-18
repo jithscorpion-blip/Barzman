@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canMove, luhn, nextDeliveryDates, quote, settleBottles, testCharge } from './logic.ts';
+import { canMove, distanceKm, nearestArea, luhn, nextDeliveryDates, quote, settleBottles, testCharge } from './logic.ts';
 
 const cat = new Map([
   ['r189', { id: 'r189', price_baisa: 1000, deposit_baisa: 1000, kind: 'returnable' }],
@@ -60,4 +60,12 @@ test('status flow', () => {
   assert.ok(canMove('out_for_delivery', 'delivered'));
   assert.ok(!canMove('loaded', 'cancelled'));
   assert.ok(!canMove('delivered', 'cancelled'));
+});
+
+test('distance and nearest area', () => {
+  const km = distanceKm({ lat: 23.588, lng: 58.428 }, { lat: 24.347, lng: 56.709 });
+  assert.ok(km > 190 && km < 200, String(km)); // Al Khuwair to Sohar, about 195 km
+  const areas = [{ id: 'a', lat: 23.588, lng: 58.428 }, { id: 'b', lat: 24.347, lng: 56.709 }, { id: 'c', lat: null, lng: null }];
+  assert.equal(nearestArea(areas, { lat: 24.3, lng: 56.7 })!.area.id, 'b');
+  assert.equal(nearestArea(areas, { lat: 20, lng: 57 })!.covered, false);
 });

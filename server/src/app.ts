@@ -9,7 +9,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { HttpError, one, pool, q, tx, type Db } from './db.ts';
 import {
-  advance, canMove, fmtOmr, nextDeliveryDates, nextOnWeekday, omanToday, quote, settleBottles, testCharge,
+  advance, canMove, fmtOmr, nearestArea, nextDeliveryDates, nextOnWeekday, omanToday, quote, settleBottles, testCharge,
   type QuoteProduct, type Status,
 } from './logic.ts';
 
@@ -89,7 +89,7 @@ type CreateOrder = {
 async function createOrder(c: pg.PoolClient, o: CreateOrder) {
   const cust = await loadCustomer(c, o.customerId, true);
   const addr = await one(c, `select a.*, ar.delivery_days, ar.slots, ar.route_code from addresses a
-    join areas ar on ar.id = a.area_id where a.id=$1 and a.customer_id=$2`, [o.addressId, o.customerId]);
+    join areas ar on ar.id = a.area_id where a.id=$1 and a.customer_id=$2 and not a.archived`, [o.addressId, o.customerId]);
   if (!addr) throw new HttpError(400, 'address_not_found');
   if (!o.skipSlotCheck) {
     const dates = nextDeliveryDates(addr.delivery_days, omanToday(), 8);
@@ -153,7 +153,7 @@ async function createOrder(c: pg.PoolClient, o: CreateOrder) {
 }
 
 async function orderDetail(db: Db, id: number, customerId?: number) {
-  const o = await one(db, `select o.*, a.label as address_label, a.building, a.notes as address_notes, ar.name_en as area_en,
+  const o = await one(db, `select o.*, a.label as address_label, a.building, a.notes as address_notes, a.lat, a.lng, a.geo_text, ar.name_en as area_en,
       ar.name_ar as area_ar, ar.route_code, d.name as driver_name, d.phone as driver_phone, d.van_no,
       cu.name as customer_name, cu.phone as customer_phone
     from orders o join addresses a on a.id=o.address_id join areas ar on ar.id=a.area_id
@@ -180,7 +180,7 @@ function tracking(o: any) {
 async function customerSummary(db: Db, customerId: number) {
   const c = await loadCustomer(db, customerId);
   const addresses = await q(db, `select a.*, ar.name_en as area_en, ar.name_ar as area_ar, ar.route_code, ar.delivery_days, ar.slots
-    from addresses a join areas ar on ar.id=a.area_id where customer_id=$1 order by is_default desc, a.id`, [customerId]);
+    from addresses a join areas ar on ar.id=a.area_id where customer_id=$1 and not a.archived order by is_default desc, a.id`, [customerId]);
   const next = await one(db, `select id, number, delivery_date, slot, status, total_baisa,
       (select coalesce(sum(qty),0)::int from order_items where order_id=o.id) as units
     from orders o where customer_id=$1 and status in ('placed','confirmed','loaded','out_for_delivery')
@@ -259,18 +259,86 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     return customerSummary(pool, a.customerId!);
   });
 
+  const latSchema = z.number().min(16).max(27); // Oman bounding box
+  const lngSchema = z.number().min(51).max(60.5);
+
+  async function resolveArea(areaId: string | undefined, lat?: number, lng?: number) {
+    if (areaId) {
+      const area = await one(pool, 'select id from areas where id=$1', [areaId]);
+      if (!area) throw new HttpError(400, 'area_not_found');
+      return areaId;
+    }
+    if (lat == null || lng == null) throw new HttpError(400, 'area_required');
+    const n = nearestArea(await q(pool, 'select * from areas'), { lat, lng });
+    if (!n || !n.covered) throw new HttpError(400, 'outside_area');
+    return n.area.id as string;
+  }
+
+  app.get('/api/areas/nearest', async (req) => {
+    const p = z.object({ lat: z.coerce.number(), lng: z.coerce.number() }).parse(req.query);
+    const n = nearestArea(await q(pool, 'select * from areas'), p);
+    return n ? { area: n.area, km: Math.round(n.km * 10) / 10, covered: n.covered } : { area: null, km: null, covered: false };
+  });
+
   app.post('/api/me/addresses', async (req) => {
     const a = await auth(req, 'customer');
     const b = z.object({
-      label: z.string().max(30).default('Home'), areaId: z.string(), building: z.string().max(120).default(''),
-      notes: z.string().max(200).default(''),
+      label: z.string().trim().min(1).max(30).default('Home'), areaId: z.string().optional(),
+      building: z.string().max(120).default(''), notes: z.string().max(200).default(''),
+      lat: latSchema.optional(), lng: lngSchema.optional(), geoText: z.string().max(200).default(''),
+      makeDefault: z.boolean().default(true),
     }).parse(req.body);
-    const area = await one(pool, 'select id from areas where id=$1', [b.areaId]);
-    if (!area) throw new HttpError(400, 'area_not_found');
+    const areaId = await resolveArea(b.areaId, b.lat, b.lng);
+    const id = await tx(async (c) => {
+      const count = await one<{ n: number }>(c, 'select count(*)::int as n from addresses where customer_id=$1 and not archived', [a.customerId]);
+      if ((count?.n ?? 0) >= 10) throw new HttpError(400, 'too_many_addresses');
+      const isDefault = b.makeDefault || !count?.n;
+      if (isDefault) await q(c, 'update addresses set is_default=false where customer_id=$1', [a.customerId]);
+      const r = await one<{ id: number }>(c, `insert into addresses (customer_id,label,area_id,building,notes,lat,lng,geo_text,is_default)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+      [a.customerId, b.label, areaId, b.building, b.notes, b.lat ?? null, b.lng ?? null, b.geoText, isDefault]);
+      return r!.id;
+    });
+    return { addressId: id, me: await customerSummary(pool, a.customerId!) };
+  });
+
+  app.patch('/api/me/addresses/:id', async (req) => {
+    const a = await auth(req, 'customer');
+    const id = Number((req.params as any).id);
+    const b = z.object({
+      label: z.string().trim().min(1).max(30).optional(), areaId: z.string().optional(),
+      building: z.string().max(120).optional(), notes: z.string().max(200).optional(),
+      lat: latSchema.optional(), lng: lngSchema.optional(), geoText: z.string().max(200).optional(),
+      makeDefault: z.boolean().optional(),
+    }).parse(req.body);
+    const cur = await one(pool, 'select * from addresses where id=$1 and customer_id=$2 and not archived', [id, a.customerId]);
+    if (!cur) throw new HttpError(404, 'address_not_found');
+    const moved = b.lat != null && b.lng != null;
+    const areaId = b.areaId ? await resolveArea(b.areaId) : moved ? await resolveArea(undefined, b.lat, b.lng) : cur.area_id;
     await tx(async (c) => {
-      await q(c, 'update addresses set is_default=false where customer_id=$1', [a.customerId]);
-      await q(c, 'insert into addresses (customer_id,label,area_id,building,notes,is_default) values ($1,$2,$3,$4,$5,true)',
-        [a.customerId, b.label, b.areaId, b.building, b.notes]);
+      if (b.makeDefault) await q(c, 'update addresses set is_default=false where customer_id=$1', [a.customerId]);
+      await q(c, `update addresses set label=coalesce($3,label), area_id=$4, building=coalesce($5,building), notes=coalesce($6,notes),
+          lat=coalesce($7,lat), lng=coalesce($8,lng), geo_text=coalesce($9,geo_text), is_default = is_default or coalesce($10,false)
+        where id=$1 and customer_id=$2`,
+      [id, a.customerId, b.label ?? null, areaId, b.building ?? null, b.notes ?? null, b.lat ?? null, b.lng ?? null, b.geoText ?? null, b.makeDefault ?? null]);
+    });
+    return customerSummary(pool, a.customerId!);
+  });
+
+  app.delete('/api/me/addresses/:id', async (req) => {
+    const a = await auth(req, 'customer');
+    const id = Number((req.params as any).id);
+    await tx(async (c) => {
+      const cur = await one(c, 'select * from addresses where id=$1 and customer_id=$2 and not archived for update', [id, a.customerId]);
+      if (!cur) throw new HttpError(404, 'address_not_found');
+      const busy = await one(c, `select 1 from orders where address_id=$1 and status in ('placed','confirmed','loaded','out_for_delivery')
+        union all select 1 from subscriptions where address_id=$1 and status <> 'cancelled' limit 1`, [id]);
+      if (busy) throw new HttpError(409, 'address_in_use');
+      // Archived, not deleted: past orders still point at it.
+      await q(c, 'update addresses set archived=true, is_default=false where id=$1', [id]);
+      if (cur.is_default) {
+        await q(c, `update addresses set is_default=true where id = (select id from addresses where customer_id=$1 and not archived order by id limit 1)`, [a.customerId]);
+      }
     });
     return customerSummary(pool, a.customerId!);
   });
@@ -365,7 +433,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       const p = await one(c, 'select * from products where id=$1 and subscribable', [b.productId]);
       if (!p) throw new HttpError(400, 'not_subscribable');
       const addr = await one(c, `select a.id, ar.delivery_days, ar.slots from addresses a join areas ar on ar.id=a.area_id
-        where a.id=$1 and a.customer_id=$2`, [b.addressId, a.customerId]);
+        where a.id=$1 and a.customer_id=$2 and not a.archived`, [b.addressId, a.customerId]);
       if (!addr) throw new HttpError(400, 'address_not_found');
       if (!addr.delivery_days.includes(b.deliveryDay)) throw new HttpError(400, 'day_not_on_route');
       if (!addr.slots.includes(b.slot)) throw new HttpError(400, 'slot_not_available');
