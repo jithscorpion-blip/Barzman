@@ -33,7 +33,12 @@ export function Home() {
               {picked && <div className="areabox-days">✓ <b>{name(picked)}</b> · {t('slotsDaily', { n: slots.length })}: {slots.map((s) => slotLabel(s.label)).join(' · ')}</div>}
             </div>
           </div>
-          <div className="hero-img"><img src="/img/p15.jpg" alt="" /></div>
+          {/* The whole range in one lineup: the large bottles at the back, packs in front. */}
+          <Link to="/shop" className="hero-range" aria-label={t('heroRange')}>
+            <span className="range-row back">{['r189', 'd189', 'b12'].map((id) => <img key={id} src={`/img/${id}.jpg`} alt="" />)}</span>
+            <span className="range-row front">{['p15', 'p10', 'p05', 'p025'].map((id) => <img key={id} src={`/img/${id}.jpg`} alt="" />)}</span>
+            <span className="range-cap">{t('heroRange')}</span>
+          </Link>
         </div>
       </section>
 
