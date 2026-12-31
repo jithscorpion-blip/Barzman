@@ -8,16 +8,22 @@ import { errorText, t as tt, type Key, type Lang } from '../../shared/i18n';
 // ---------- API ----------
 // Set EXPO_PUBLIC_API_URL to the laptop's LAN address (or the hosted demo) when running on a phone.
 export const API_URL: string =
-  process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000';
+  process.env.EXPO_PUBLIC_API_URL ||
+  // Release builds (the APK) always talk to the hosted demo; only dev builds fall back to the laptop.
+  (__DEV__ ? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000' : 'https://barzman-demo.onrender.com');
 
 export class ApiErr extends Error { constructor(public status: number, public code: string) { super(code); } }
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
+  // The free demo server sleeps when idle; give a cold start time, but never hang forever.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 30000);
   const r = await fetch(API_URL + path, {
     method: opts.method ?? (opts.body ? 'POST' : 'GET'),
     headers: { ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+    signal: ctl.signal,
+  }).finally(() => clearTimeout(timer));
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiErr(r.status, data.error ?? 'generic');
   return data as T;

@@ -7,16 +7,22 @@ import { t as tt, type Key, type Lang } from '../../shared/i18n';
 // ---------- API ----------
 // Set EXPO_PUBLIC_API_URL to the laptop's LAN address (or the hosted demo) when running on a phone.
 export const API_URL: string =
-  process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000';
+  process.env.EXPO_PUBLIC_API_URL ||
+  // Release builds (the APK) always talk to the hosted demo; only dev builds fall back to the laptop.
+  (__DEV__ ? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000' : 'https://barzman-demo.onrender.com');
 
 export class ApiErr extends Error { constructor(public status: number, public code: string) { super(code); } }
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
+  // The free demo server sleeps when idle; give a cold start time, but never hang forever.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 30000);
   const r = await fetch(API_URL + path, {
     method: opts.method ?? (opts.body ? 'POST' : 'GET'),
     headers: { ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+    signal: ctl.signal,
+  }).finally(() => clearTimeout(timer));
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiErr(r.status, data.error ?? 'generic');
   return data as T;
@@ -49,7 +55,7 @@ type Ctx = {
   promotions: any[]; delivery: { feeBaisa: number; freeFromBaisa: number } | null; cart: Record<string, number>; setQty: (id: string, q: number) => void; clearCart: () => void;
   name: (o: { name_en: string; name_ar: string }) => string;
   route: Route; go: (r: Route) => void; back: () => void; stack: Route[];
-  catalogError: boolean; reloadCatalog: () => void;
+  catalogError: boolean; catalogWaking: boolean; reloadCatalog: () => void;
 };
 const C = createContext<Ctx>(null as any);
 export const useApp = () => useContext(C);
@@ -66,6 +72,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [catalogError, setCatalogError] = useState(false);
+  const [catalogWaking, setCatalogWaking] = useState(false);
 
   useEffect(() => {
     AsyncStorage.multiGet(['bz.lang', 'bz.token']).then(([[, l], [, tk]]) => {
@@ -73,11 +80,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (tk) setTokenS(tk);
     });
   }, []);
+  // A sleeping server can take up to a minute to wake: retry quietly (showing "waking up") before giving up.
   const reloadCatalog = useCallback(() => {
-    setCatalogError(false);
-    api('/api/catalog').then((c) => { setProducts(c.products); setAreas(c.areas); setSlots(c.slots ?? []); setPromotions(c.promotions ?? []); setDelivery(c.delivery ?? null); }).catch(() => setCatalogError(true));
+    let alive = true;
+    setCatalogError(false); setCatalogWaking(false);
+    const attempt = (n: number) => {
+      api('/api/catalog')
+        .then((c) => { if (!alive) return; setCatalogWaking(false); setProducts(c.products); setAreas(c.areas); setSlots(c.slots ?? []); setPromotions(c.promotions ?? []); setDelivery(c.delivery ?? null); })
+        .catch(() => {
+          if (!alive) return;
+          if (n < 4) { setCatalogWaking(true); setTimeout(() => alive && attempt(n + 1), 5000); }
+          else { setCatalogWaking(false); setCatalogError(true); }
+        });
+    };
+    attempt(1);
+    return () => { alive = false; };
   }, []);
-  useEffect(reloadCatalog, [reloadCatalog]);
+  useEffect(() => reloadCatalog(), [reloadCatalog]);
   // Stock can run out while items sit in the cart: trim the cart to what is still available.
   useEffect(() => {
     if (!products.length) return;
@@ -111,8 +130,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     route: stack[stack.length - 1], stack,
     go: (r) => setStack((s) => (TABS.includes(r.name as any) ? [r] : [...s, r])),
     back: () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)),
-    catalogError, reloadCatalog,
-  }), [lang, token, me, refreshMe, products, areas, slots, promotions, delivery, cart, stack, catalogError, reloadCatalog]);
+    catalogError, catalogWaking, reloadCatalog,
+  }), [lang, token, me, refreshMe, products, areas, slots, promotions, delivery, cart, stack, catalogError, catalogWaking, reloadCatalog]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }
 

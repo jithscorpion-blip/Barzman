@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Linking, Pressable, ScrollView, View } from '
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { AddressList } from './address';
-import { api, ApiErr, Btn, Card, Chip, colors, imageOf, KInput, KScroll, Row, s, Stepper, T, useApp } from './core';
+import { api, API_URL, ApiErr, Btn, Card, Chip, colors, imageOf, KInput, KScroll, Row, s, Stepper, T, useApp } from './core';
 import { LiveMap } from './LiveMap';
 import { dayName, errorText, fmtDate, fmtTime, omr, slotLabel, STATUS_STEPS, SUPPORT_CONTACT, SUPPORT_TOPICS, vatOf } from '../../shared/i18n';
 
@@ -40,7 +40,7 @@ function BottomBar({ label, value, cta, onPress, disabled }: { label: string; va
 
 // ---------------- Home ----------------
 export function HomeScreen() {
-  const { t, lang, me, token, go, products, name, setQty, cart, setLang, refreshMe, catalogError, reloadCatalog } = useApp();
+  const { t, lang, me, token, go, products, name, setQty, cart, setLang, refreshMe, catalogError, catalogWaking, reloadCatalog } = useApp();
   const insets = useSafeAreaInsets();
   useEffect(() => { refreshMe(); }, []);
   const addr = me?.addresses?.[0];
@@ -61,7 +61,8 @@ export function HomeScreen() {
         </T>
       </View>
       <View style={{ paddingHorizontal: 16, marginTop: -40 }}>
-        {catalogError && <Card><T color={colors.err}>Cannot reach the demo server.</T><Btn small title="Retry" onPress={reloadCatalog} style={{ marginTop: 8 }} /></Card>}
+        {catalogWaking && <Card><T color={colors.muted}>{t('srvWaking')}</T></Card>}
+        {catalogError && <Card><T color={colors.err}>{t('srvDown')}</T><T size={12} color={colors.muted} style={{ marginTop: 4 }}>{API_URL}</T><Btn small title={t('retry')} onPress={reloadCatalog} style={{ marginTop: 8 }} /></Card>}
         {!token ? (
           <Card><T head w="bold" size={20}>{t('heroTitle')}</T><T color={colors.muted} style={{ marginVertical: 8 }}>{t('heroSub')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} /></Card>
         ) : (
