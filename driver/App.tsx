@@ -6,7 +6,7 @@ import { useFonts } from 'expo-font';
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { IBMPlexSansArabic_400Regular, IBMPlexSansArabic_600SemiBold, IBMPlexSansArabic_700Bold } from '@expo-google-fonts/ibm-plex-sans-arabic';
-import { AppProvider, colors, useApp } from './src/core';
+import { AppProvider, colors, useApp, WakeBanner } from './src/core';
 import { CloseScreen, DayScreen, LoadScreen, LoginScreen, StopScreen } from './src/screens';
 
 function Router() {
@@ -25,7 +25,9 @@ function Router() {
   }
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.ice }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <StatusBar style="light" />{screen}
+      <StatusBar style="light" />
+      <View style={{ flex: 1 }}>{screen}</View>
+      <WakeBanner />
     </KeyboardAvoidingView>
   );
 }

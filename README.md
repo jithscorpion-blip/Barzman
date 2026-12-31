@@ -99,7 +99,7 @@ The build runs on Expo's servers (about 10 to 20 minutes) and ends with a link t
 
 Without a Google Maps API key in `app.json`, Android builds show a simple tile map (tap to move the pin) instead of Google Maps. Add `android.config.googleMaps.apiKey` to get the full native map.
 
-For a TestFlight / installable Android build, set the hosted URL in `mobile/eas.json` and run `npx eas-cli@latest build --profile preview` (Android APK) or `--profile testflight` (iOS, needs an Apple Developer account).
+For a TestFlight / installable Android build, release builds of both apps use the server address in `shared/server.ts` (one line; change it and rebuild), then run `npx eas-cli@latest build --profile preview` (Android APK) or `--profile testflight` (iOS, needs an Apple Developer account).
 
 ## Hosting (cheap)
 
@@ -123,3 +123,6 @@ npm run typecheck
 - Area matching uses the nearest area centre within 15 km, not drawn route polygons.
 - A standalone Android build (outside Expo Go) needs a Google Maps API key in `app.json`.
 - The mobile app uses a small built-in navigator instead of Expo Router, to keep the demo dependency-light.
+
+## Second address (Netlify)
+`netlify.toml` serves the website from Netlify and proxies `/api/*` to the Render server from Netlify's side, so browsers and phones never connect to onrender.com directly. To point the apps at it, set `DEMO_SERVER_URL` in `shared/server.ts` to the Netlify address and rebuild the APKs.

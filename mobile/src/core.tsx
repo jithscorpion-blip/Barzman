@@ -2,24 +2,64 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dimensions, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps, type TextInputProps, type TextProps, type ViewStyle } from 'react-native';
+import { DEMO_SERVER_URL } from '../../shared/server';
 import { t as tt, type Key, type Lang } from '../../shared/i18n';
 
 // ---------- API ----------
 // Set EXPO_PUBLIC_API_URL to the laptop's LAN address (or the hosted demo) when running on a phone.
 export const API_URL: string =
-  process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000';
+  process.env.EXPO_PUBLIC_API_URL ||
+  // Release builds (the APK) always talk to the hosted demo; only dev builds fall back to the laptop.
+  (__DEV__ ? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000' : DEMO_SERVER_URL);
 
 export class ApiErr extends Error { constructor(public status: number, public code: string) { super(code); } }
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
-  const r = await fetch(API_URL + path, {
-    method: opts.method ?? (opts.body ? 'POST' : 'GET'),
-    headers: { ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiErr(r.status, data.error ?? 'generic');
-  return data as T;
+// The free demo server sleeps when idle and takes about a minute to wake. Keep trying for up to 90 s,
+// and let the UI show a "waking up" banner once a request has been waiting for a few seconds.
+let pending = 0;
+const wakeSubs = new Set<(slow: boolean) => void>();
+const setSlow = (v: boolean) => wakeSubs.forEach((f) => f(v));
+export function useServerWaking() {
+  const [slow, setS] = useState(false);
+  useEffect(() => { wakeSubs.add(setS); return () => { wakeSubs.delete(setS); }; }, []);
+  return slow;
+}
+const WAKE_MS = 90000;
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; token?: string | null; quick?: boolean } = {}): Promise<T> {
+  // quick: background calls (GPS pings) try once, briefly, and never show the waking banner.
+  const wakeMs = opts.quick ? 15000 : WAKE_MS;
+  const started = Date.now();
+  if (!opts.quick) pending++;
+  const slowTimer = opts.quick ? undefined : setTimeout(() => setSlow(true), 4000);
+  try {
+    for (;;) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), Math.max(1000, wakeMs - (Date.now() - started)));
+      let r: Response;
+      try {
+        r = await fetch(API_URL + path, {
+          method: opts.method ?? (opts.body ? 'POST' : 'GET'),
+          headers: { ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
+          body: opts.body ? JSON.stringify(opts.body) : undefined,
+          signal: ctl.signal,
+        });
+      } catch {
+        // Could not connect (or gave up waiting). Retry connection failures until the wake window ends.
+        clearTimeout(timer);
+        if (!opts.quick && !ctl.signal.aborted && Date.now() - started < wakeMs - 5000) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
+        throw new ApiErr(0, 'offline');
+      }
+      clearTimeout(timer);
+      // Render answers 502/503 while the instance is still starting: nothing reached the app, safe to retry.
+      if (!opts.quick && (r.status === 502 || r.status === 503) && Date.now() - started < wakeMs - 5000) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new ApiErr(r.status, data.error ?? 'generic');
+      return data as T;
+    }
+  } finally {
+    if (!opts.quick) { clearTimeout(slowTimer); if (--pending === 0) setSlow(false); }
+  }
 }
 
 export const productImages: Record<string, any> = {
@@ -74,10 +114,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const reloadCatalog = useCallback(() => {
+    let alive = true;
     setCatalogError(false);
-    api('/api/catalog').then((c) => { setProducts(c.products); setAreas(c.areas); setSlots(c.slots ?? []); setPromotions(c.promotions ?? []); setDelivery(c.delivery ?? null); }).catch(() => setCatalogError(true));
+    api('/api/catalog').then((c) => { if (!alive) return; setProducts(c.products); setAreas(c.areas); setSlots(c.slots ?? []); setPromotions(c.promotions ?? []); setDelivery(c.delivery ?? null); }).catch(() => alive && setCatalogError(true));
+    return () => { alive = false; };
   }, []);
-  useEffect(reloadCatalog, [reloadCatalog]);
+  useEffect(() => reloadCatalog(), [reloadCatalog]);
   // Stock can run out while items sit in the cart: trim the cart to what is still available.
   useEffect(() => {
     if (!products.length) return;
@@ -125,6 +167,18 @@ export const colors = {
 };
 
 type W = 'regular' | 'semibold' | 'bold';
+// Shown at the top of every screen while a request waits for the sleeping demo server.
+export function WakeBanner() {
+  const slow = useServerWaking();
+  const { t } = useApp();
+  if (!slow) return null;
+  return (
+    <View accessibilityLiveRegion="polite" style={{ backgroundColor: colors.ice, borderBottomWidth: 1, borderColor: colors.line, paddingVertical: 10, paddingHorizontal: 16 }}>
+      <T size={13} color={colors.navy}>{t('srvWaking')}</T>
+    </View>
+  );
+}
+
 export function T({ head, w = 'regular', size = 15, color = colors.navy, style, ...rest }: TextProps & { head?: boolean; w?: W; size?: number; color?: string }) {
   const { rtl } = useApp();
   const fontFamily = rtl
