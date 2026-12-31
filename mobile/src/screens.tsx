@@ -40,7 +40,7 @@ function BottomBar({ label, value, cta, onPress, disabled }: { label: string; va
 
 // ---------------- Home ----------------
 export function HomeScreen() {
-  const { t, lang, me, token, go, products, name, setQty, cart, setLang, refreshMe, catalogError, catalogWaking, reloadCatalog } = useApp();
+  const { t, lang, me, token, go, products, name, setQty, cart, setLang, refreshMe, catalogError, reloadCatalog } = useApp();
   const insets = useSafeAreaInsets();
   useEffect(() => { refreshMe(); }, []);
   const addr = me?.addresses?.[0];
@@ -61,8 +61,7 @@ export function HomeScreen() {
         </T>
       </View>
       <View style={{ paddingHorizontal: 16, marginTop: -40 }}>
-        {catalogWaking && <Card><T color={colors.muted}>{t('srvWaking')}</T></Card>}
-        {catalogError && <Card><T color={colors.err}>{t('srvDown')}</T><T size={12} color={colors.muted} style={{ marginTop: 4 }}>{API_URL}</T><Btn small title={t('retry')} onPress={reloadCatalog} style={{ marginTop: 8 }} /></Card>}
+        {catalogError && <Card><T color={colors.err}>{t('err_offline')}</T><T size={12} color={colors.muted} style={{ marginTop: 4 }}>{API_URL}</T><Btn small title={t('retry')} onPress={reloadCatalog} style={{ marginTop: 8 }} /></Card>}
         {!token ? (
           <Card><T head w="bold" size={20}>{t('heroTitle')}</T><T color={colors.muted} style={{ marginVertical: 8 }}>{t('heroSub')}</T><Btn title={t('signIn')} onPress={() => go({ name: 'login' })} /></Card>
         ) : (
@@ -569,7 +568,7 @@ export function LoginScreen() {
             <KInput style={[input, { marginVertical: 8 }]} keyboardType="phone-pad" placeholder="+968 9XXX XXXX" value={phone} onChangeText={setPhone} />
             <T w="semibold" size={14}>{t('yourName')}</T>
             <KInput style={[input, { marginVertical: 8 }]} value={nm} onChangeText={setNm} />
-            <Btn title={t('sendCode')} disabled={phone.replace(/\D/g, '').length < 8} onPress={async () => { try { const r = await api('/api/auth/otp', { body: { phone } }); setSent(r.demoCode); setPhone(r.phone); } catch { setErr(errorText(lang)); } }} />
+            <Btn title={t('sendCode')} disabled={phone.replace(/\D/g, '').length < 8} onPress={async () => { try { const r = await api('/api/auth/otp', { body: { phone } }); setSent(r.demoCode); setPhone(r.phone); } catch (e) { setErr(errorText(lang, (e as ApiErr).code)); } }} />
             <Btn kind="ghost" title={`${t('demoLogin')} (Ahmed)`} onPress={() => verify('+96890000001', '1234')} style={{ marginTop: 10 }} />
           </>
         ) : (
@@ -606,7 +605,7 @@ export function HelpScreen({ orderId }: { orderId?: number }) {
       const r = await api('/api/help/chat', { token, body: { ...body, lang } });
       setMsgs((m) => [...m, { from: 'bot', text: r.text }]);
       setQuick(r.quick); setHandover(r.handover);
-    } catch { setMsgs((m) => [...m, { from: 'bot', text: errorText(lang) }]); }
+    } catch (e) { setMsgs((m) => [...m, { from: 'bot', text: errorText(lang, (e as ApiErr).code) }]); }
   };
   const loadTickets = () => { if (token) api('/api/support', { token }).then(setTickets).catch(() => {}); };
   useEffect(() => { if (token) { ask({}); loadTickets(); } }, [token, lang]);

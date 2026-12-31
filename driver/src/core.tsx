@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import * as Location from 'expo-location';
 import { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dimensions, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps, type TextInputProps, type TextProps, type ViewStyle } from 'react-native';
+import { DEMO_SERVER_URL } from '../../shared/server';
 import { errorText, t as tt, type Key, type Lang } from '../../shared/i18n';
 
 // ---------- API ----------
@@ -10,23 +11,56 @@ import { errorText, t as tt, type Key, type Lang } from '../../shared/i18n';
 export const API_URL: string =
   process.env.EXPO_PUBLIC_API_URL ||
   // Release builds (the APK) always talk to the hosted demo; only dev builds fall back to the laptop.
-  (__DEV__ ? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000' : 'https://barzman-demo.onrender.com');
+  (__DEV__ ? (Constants.expoConfig?.extra as any)?.apiUrl ?? 'http://localhost:3000' : DEMO_SERVER_URL);
 
 export class ApiErr extends Error { constructor(public status: number, public code: string) { super(code); } }
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
-  // The free demo server sleeps when idle; give a cold start time, but never hang forever.
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 30000);
-  const r = await fetch(API_URL + path, {
-    method: opts.method ?? (opts.body ? 'POST' : 'GET'),
-    headers: { ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-    signal: ctl.signal,
-  }).finally(() => clearTimeout(timer));
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiErr(r.status, data.error ?? 'generic');
-  return data as T;
+// The free demo server sleeps when idle and takes about a minute to wake. Keep trying for up to 90 s,
+// and let the UI show a "waking up" banner once a request has been waiting for a few seconds.
+let pending = 0;
+const wakeSubs = new Set<(slow: boolean) => void>();
+const setSlow = (v: boolean) => wakeSubs.forEach((f) => f(v));
+export function useServerWaking() {
+  const [slow, setS] = useState(false);
+  useEffect(() => { wakeSubs.add(setS); return () => { wakeSubs.delete(setS); }; }, []);
+  return slow;
+}
+const WAKE_MS = 90000;
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; token?: string | null; quick?: boolean } = {}): Promise<T> {
+  // quick: background calls (GPS pings) try once, briefly, and never show the waking banner.
+  const wakeMs = opts.quick ? 15000 : WAKE_MS;
+  const started = Date.now();
+  if (!opts.quick) pending++;
+  const slowTimer = opts.quick ? undefined : setTimeout(() => setSlow(true), 4000);
+  try {
+    for (;;) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), Math.max(1000, wakeMs - (Date.now() - started)));
+      let r: Response;
+      try {
+        r = await fetch(API_URL + path, {
+          method: opts.method ?? (opts.body ? 'POST' : 'GET'),
+          headers: { ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
+          body: opts.body ? JSON.stringify(opts.body) : undefined,
+          signal: ctl.signal,
+        });
+      } catch {
+        // Could not connect (or gave up waiting). Retry connection failures until the wake window ends.
+        clearTimeout(timer);
+        if (!opts.quick && !ctl.signal.aborted && Date.now() - started < wakeMs - 5000) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
+        throw new ApiErr(0, 'offline');
+      }
+      clearTimeout(timer);
+      // Render answers 502/503 while the instance is still starting: nothing reached the app, safe to retry.
+      if (!opts.quick && (r.status === 502 || r.status === 503) && Date.now() - started < wakeMs - 5000) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new ApiErr(r.status, data.error ?? 'generic');
+      return data as T;
+    }
+  } finally {
+    if (!opts.quick) { clearTimeout(slowTimer); if (--pending === 0) setSlow(false); }
+  }
 }
 
 /** Oman date (UTC+4) as YYYY-MM-DD, plus n days. */
@@ -108,7 +142,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (Date.now() - lastSent.current < 12_000) return;
         lastSent.current = Date.now();
         const speed = loc.coords.speed != null && loc.coords.speed >= 0 ? Math.min(80, loc.coords.speed) : null;
-        api('/api/driver/ping', { token, body: { lat: loc.coords.latitude, lng: loc.coords.longitude, speed, accuracy: loc.coords.accuracy ?? null } })
+        api('/api/driver/ping', { token, quick: true, body: { lat: loc.coords.latitude, lng: loc.coords.longitude, speed, accuracy: loc.coords.accuracy ?? null } })
           .then(() => setGps({ on: true, lastAt: Date.now(), denied: false }))
           .catch(() => setGps((g) => ({ ...g, on: false })));
       });
@@ -138,6 +172,18 @@ export const colors = {
 };
 
 type W = 'regular' | 'semibold' | 'bold';
+// Shown at the top of every screen while a request waits for the sleeping demo server.
+export function WakeBanner() {
+  const slow = useServerWaking();
+  const { t } = useApp();
+  if (!slow) return null;
+  return (
+    <View accessibilityLiveRegion="polite" style={{ backgroundColor: colors.ice, borderBottomWidth: 1, borderColor: colors.line, paddingVertical: 10, paddingHorizontal: 16 }}>
+      <T size={13} color={colors.navy}>{t('srvWaking')}</T>
+    </View>
+  );
+}
+
 export function T({ head, w = 'regular', size = 15, color = colors.navy, style, ...rest }: TextProps & { head?: boolean; w?: W; size?: number; color?: string }) {
   const { rtl } = useApp();
   const fontFamily = rtl

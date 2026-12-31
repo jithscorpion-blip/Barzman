@@ -6,7 +6,7 @@ import { useFonts } from 'expo-font';
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { IBMPlexSansArabic_400Regular, IBMPlexSansArabic_600SemiBold, IBMPlexSansArabic_700Bold } from '@expo-google-fonts/ibm-plex-sans-arabic';
-import { AppProvider, colors, Row, T, TABS, useApp } from './src/core';
+import { AppProvider, colors, Row, T, TABS, useApp, WakeBanner } from './src/core';
 import { AddressScreen } from './src/address';
 import { AccountScreen, CheckoutScreen, HelpScreen, HomeScreen, LoginScreen, OrderScreen, OrdersScreen, ShopScreen, SubscribeScreen } from './src/screens';
 
@@ -74,6 +74,7 @@ function Router() {
       {/* The screen shrinks above the keyboard, so the field being typed in stays visible. */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={{ flex: 1 }}>{screen}</View>
+        <WakeBanner />
         <HelpFab />
       </KeyboardAvoidingView>
       {isTab && <TabBar />}
